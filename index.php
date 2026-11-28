@@ -386,8 +386,8 @@ $requestPort = parse_url('http://' . $requestHostRaw, PHP_URL_PORT);
 $lorkhanPort = $requestPort === 7514 ? 7514 : 8090;
 $lorkhanUrl = sprintf('%s://%s:%d/LorkhanServer/ui/home.php', $requestScheme, $stobeHostForUrl, $lorkhanPort);
 require_once(__DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'server_version.php');
-// ECHOES: DwemerDistro starts its backend and Web UI (127.0.0.1:17841); the dashboard only reports installed
-// files and never starts services, runs migrations or probes health. The Web UI accepts loopback hosts only,
+// ECHOES: DwemerDistro starts the Web UI (127.0.0.1:17841); the backend stays off until Start Game or the
+// server switch. The dashboard only reports installed files and never starts services, runs migrations or probes health. The Web UI accepts loopback hosts only,
 // so the link is offered only when this dashboard is itself opened on the DwemerDistro PC.
 $echoesRoot = '/opt/mirthwood-echoes/current';
 $echoesInstalled = is_file($echoesRoot . '/Mirthwood.Echoes.Server.dll');
