@@ -1,7 +1,7 @@
-/* Themed hover and click-to-play shows for installed CHIM, LORKHAN, DIALECTIC, STOBE, REIGN and ECHOEs cards.
+/* Themed hover and click-to-play shows for installed CHIM, LORKHAN, DIALECTIC, STOBE, REIGN and ECHOES cards.
  * The first plain fine-pointer click on a card plays a ~4s show, then follows the card's
  * registered href; a second plain click on that link skips. Visuals are CSS keyframes over
- * local game art (images/card-effects, or REIGN's own card art; ECHOEs is pure CSS/SVG) in
+ * local game art (images/card-effects, or REIGN's own card art; ECHOES is pure CSS/SVG) in
  * css/mod_card_effects.css. This script builds decorative overlays and card-edge borders, owns
  * the single timer and the Pause effects control; it uses no animation frames, canvas, sounds or
  * network requests. */

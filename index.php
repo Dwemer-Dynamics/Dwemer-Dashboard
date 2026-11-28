@@ -386,7 +386,7 @@ $requestPort = parse_url('http://' . $requestHostRaw, PHP_URL_PORT);
 $lorkhanPort = $requestPort === 7514 ? 7514 : 8090;
 $lorkhanUrl = sprintf('%s://%s:%d/LorkhanServer/ui/home.php', $requestScheme, $stobeHostForUrl, $lorkhanPort);
 require_once(__DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'server_version.php');
-// ECHOEs: its Windows companion owns the Web UI (127.0.0.1:17841) and backend; the dashboard only reports
+// ECHOES: its Windows companion owns the Web UI (127.0.0.1:17841) and backend; the dashboard only reports
 // installed files and never starts services, runs migrations or probes health. The Web UI accepts loopback
 // hosts only, so the link is offered only when this dashboard is itself opened on the DwemerDistro PC.
 $echoesRoot = '/opt/mirthwood-echoes/current';
@@ -410,7 +410,7 @@ $modCards = [
     ['name' => 'REIGN', 'game' => 'Mount & Blade II: Bannerlord', 'image' => 'reign-logo.png', 'url' => $reignUrl,
         'versionFiles' => ['.version_number.txt'],
         'root' => (is_file('/var/www/html/ReignServer/runtime/current/ReignServer') || is_file('/var/www/html/ReignServer/runtime/current/ReignBetaServer')) ? '/var/www/html/ReignServer/runtime/current' : ''],
-    ['name' => 'ECHOEs', 'game' => 'Mirthwood', 'image' => 'echoes-rail.jpg', 'icon' => 'echoes-icon.png', 'url' => $echoesLocal ? 'http://127.0.0.1:17841/' : '',
+    ['name' => 'ECHOES', 'game' => 'Mirthwood', 'image' => 'echoes-rail.jpg', 'icon' => 'echoes-icon.png', 'url' => $echoesLocal ? 'http://127.0.0.1:17841/' : '',
         'root' => $echoesInstalled ? $echoesRoot : '', 'installed' => $echoesInstalled, 'note' => $echoesNote,
         'version' => $echoesInstalled ? (dashboard_echoes_version($echoesRoot . '/bundle/manifest.json') ?? 'Version unavailable') : null],
 ];
@@ -2194,7 +2194,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
                     $displayName = $mod['name'];
                     // Installation is local file presence, independent of update or service health.
                     if (array_key_exists('installed', $mod)) {
-                        // Cards with their own install contract (ECHOEs) arrive resolved, with a visible note.
+                        // Cards with their own install contract (ECHOES) arrive resolved, with a visible note.
                         $installed = $mod['installed'];
                         $versionLabel = $mod['version'];
                     } else {
