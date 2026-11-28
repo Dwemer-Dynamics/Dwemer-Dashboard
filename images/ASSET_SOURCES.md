@@ -28,9 +28,9 @@ publishers; see the linked UESP file pages for UESP's hosting terms.
 | File | Source |
 | --- | --- |
 | `echoes-rail.jpg` | Mirthwood: Echoes key art supplied by Dwemer Dynamics; byte-identical copy of the DwemerDistro launcher asset `Assets/GameCenter/echoes-hero.jpg` (1216x684 JPEG) |
-| `echoes-icon.png` | Mirthwood: Echoes rosehip bramble wreath emblem supplied by Dwemer Dynamics (1254x1254 RGBA master); premultiplied-alpha Lanczos resize to 128x128 RGBA PNG with transparent background, no redesign or palette change. Shown as the ECHOEs card's small label emblem |
+| `echoes-icon.png` | Mirthwood: Echoes rosehip bramble wreath emblem supplied by Dwemer Dynamics (1254x1254 RGBA master); premultiplied-alpha Lanczos resize to 128x128 RGBA PNG with transparent background, no redesign or palette change. Shown as the ECHOES card's small label emblem |
 
-The ECHOEs card effect (fireflies, leaves, echo ripples, border) is drawn
+The ECHOES card effect (fireflies, leaves, echo ripples, border) is drawn
 with CSS and inline SVG only and adds no image files.
 
 ## Header logo

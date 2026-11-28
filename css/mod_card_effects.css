@@ -1,5 +1,5 @@
 /* Themed hover ambience, card-edge borders and ~4s click shows for the CHIM, LORKHAN, DIALECTIC,
- * STOBE, REIGN and ECHOEs cards. Markup comes from js/mod_card_effects.js. Loop animations stay paused until hover
+ * STOBE, REIGN and ECHOES cards. Markup comes from js/mod_card_effects.js. Loop animations stay paused until hover
  * or a show, so idle cards cost nothing. Overlays cover only the 16:9 artwork, never the label;
  * borders sit just outside the card edge. Game art in images/card-effects is local and small. */
 .mod-fx-host { position: relative; }
@@ -139,7 +139,7 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
 }
 @keyframes mod-fx-reign-b-orbit { to { stroke-dashoffset: -400; } }
 
-/* ECHOEs: a moss-green band edged in brass, with one parchment glint wandering round it like a voice. */
+/* ECHOES: a moss-green band edged in brass, with one parchment glint wandering round it like a voice. */
 .echo-b-moss { stroke: #2c4437; stroke-width: 6px; opacity: .9; }
 .echo-b-brass { stroke: #b58a45; stroke-width: 1.6px; filter: drop-shadow(0 1px 0 rgb(0 0 0 / .7)); }
 .echo-b-glint {
@@ -651,7 +651,7 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
     .mod-fx-reign::before, .mod-fx-reign::after { display: none !important; animation: none !important; }
 }
 
-/* ---------- ECHOEs / Mirthwood: fireflies and oak leaves at dusk; a call across the valley is answered ---------- */
+/* ---------- ECHOES / Mirthwood: fireflies and oak leaves at dusk; a call across the valley is answered ---------- */
 /* Hover: a faint moss dusk settles over the meadow, fireflies wander and blink, and a few leaves fall from
    the oak. Percentages trace the 16:9 art; the title and the couple are never covered by an opaque layer. */
 .echo-dusk, .echo-fireflies, .echo-leaf-lane, .echo-title { opacity: 0; transition: opacity .5s ease-out; }
