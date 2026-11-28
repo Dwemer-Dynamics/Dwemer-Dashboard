@@ -410,7 +410,7 @@ $modCards = [
     ['name' => 'REIGN', 'game' => 'Mount & Blade II: Bannerlord', 'image' => 'reign-logo.png', 'url' => $reignUrl,
         'versionFiles' => ['.version_number.txt'],
         'root' => (is_file('/var/www/html/ReignServer/runtime/current/ReignServer') || is_file('/var/www/html/ReignServer/runtime/current/ReignBetaServer')) ? '/var/www/html/ReignServer/runtime/current' : ''],
-    ['name' => 'ECHOEs', 'game' => 'Mirthwood', 'image' => 'echoes-rail.jpg', 'url' => $echoesLocal ? 'http://127.0.0.1:17841/' : '',
+    ['name' => 'ECHOEs', 'game' => 'Mirthwood', 'image' => 'echoes-rail.jpg', 'icon' => 'echoes-icon.png', 'url' => $echoesLocal ? 'http://127.0.0.1:17841/' : '',
         'root' => $echoesInstalled ? $echoesRoot : '', 'installed' => $echoesInstalled, 'note' => $echoesNote,
         'version' => $echoesInstalled ? (dashboard_echoes_version($echoesRoot . '/bundle/manifest.json') ?? 'Version unavailable') : null],
 ];
@@ -1620,6 +1620,11 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
             background: rgba(0, 0, 0, 0.78);
         }
 
+        /* Optional small emblem at the label's end; only cards that set 'icon' render it. */
+        .mod-card-label:has(> .mod-card-icon) { padding-right: 64px; }
+        .mod-card-icon { position: absolute; right: 12px; top: 50%; width: 40px; height: 40px; transform: translateY(-50%); object-fit: contain; pointer-events: none; }
+        .mod-card-open[aria-disabled="true"] .mod-card-icon { filter: grayscale(1) brightness(0.6); }
+
         .mod-card-chim { --mod-card-accent: #f27c11; }
         .mod-card-stobe { --mod-card-accent: #e6b76c; }
         .mod-card-dialectic { --mod-card-accent: #ffb641; }
@@ -1672,6 +1677,8 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
             .dashboard-mods-heading { margin-top: 18px; }
             /* Compact label strips keep the 16:9 artwork dominant on phones. */
             .mod-card-label { min-height: 48px; padding: 7px 12px; display: flex; flex-direction: column; justify-content: center; }
+            .mod-card-label:has(> .mod-card-icon) { padding-right: 54px; }
+            .mod-card-icon { right: 10px; width: 34px; height: 34px; }
         }
 
         .chim-brand-icon {
@@ -2212,6 +2219,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
                     <?php endif; ?>>
                     <img class="mod-card-art" src="images/<?= htmlspecialchars($mod['image'], ENT_QUOTES, 'UTF-8') ?>?v=<?= (int) filemtime(__DIR__ . '/images/' . $mod['image']) ?>" alt="" width="1920" height="1080">
                     <span class="mod-card-label">
+                        <?php if (isset($mod['icon'])): ?><img class="mod-card-icon" src="images/<?= htmlspecialchars($mod['icon'], ENT_QUOTES, 'UTF-8') ?>?v=<?= (int) filemtime(__DIR__ . '/images/' . $mod['icon']) ?>" alt="" aria-hidden="true" width="40" height="40" decoding="async"><?php endif; ?>
                         <span class="mod-card-game"><?= htmlspecialchars($mod['game'], ENT_QUOTES, 'UTF-8') ?></span>
                         <?php if ($versionLabel !== null): ?><span class="mod-card-version"><?= htmlspecialchars($versionLabel, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
                         <?php if ($cardNote !== ''): ?><span class="mod-card-status" id="<?= htmlspecialchars($noteId, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($cardNote, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
