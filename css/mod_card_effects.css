@@ -139,21 +139,37 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
 }
 @keyframes mod-fx-reign-b-orbit { to { stroke-dashoffset: -400; } }
 
-/* ECHOES: a moss-green band edged in brass, with one parchment glint wandering round it like a voice. */
-.echo-b-moss { stroke: #2c4437; stroke-width: 6px; opacity: .9; }
-.echo-b-brass { stroke: #b58a45; stroke-width: 1.6px; filter: drop-shadow(0 1px 0 rgb(0 0 0 / .7)); }
+/* ECHOES: the ECHOES webpage's leaf green band with a parchment rim, ivy buds creeping along it
+   and one parchment glint (lit in the webpage's tab gold) wandering round it like a voice. */
+.echo-b-leaf { stroke: #2c4437; stroke-width: 7px; }
+.echo-b-ivy {
+    stroke: #7d9a68; stroke-width: 3px; stroke-linecap: round; opacity: .75;
+    stroke-dasharray: 0 6 2.5 5 0 9 3.5 7 0 4; animation: mod-fx-echo-b-creep 26s linear infinite;
+}
+/* The rim follows the band's outer edge, so the card reads as framed in green and trimmed in parchment. */
+.mod-fx-border .echo-b-rim {
+    x: 6.5px; y: 6.5px; width: calc(100% - 13px); height: calc(100% - 13px); rx: 13.5px;
+    stroke: #eee9d9; stroke-width: 1.1px; opacity: .6; filter: drop-shadow(0 0 1px rgb(0 0 0 / .8));
+}
 .echo-b-glint {
-    stroke: #eee9d9; stroke-width: 2px; stroke-linecap: round; stroke-dasharray: 10 390;
-    filter: drop-shadow(0 0 3px rgb(181 138 69 / .8)); animation: mod-fx-echo-b-orbit 8s linear infinite;
+    stroke: #f6edce; stroke-width: 2px; stroke-linecap: round; stroke-dasharray: 12 388;
+    filter: drop-shadow(0 0 3px rgb(209 170 101 / .85)); animation: mod-fx-echo-b-orbit 9s linear infinite;
 }
 @keyframes mod-fx-echo-b-orbit { to { stroke-dashoffset: -400; } }
+@keyframes mod-fx-echo-b-creep { to { stroke-dashoffset: -400; } }
 .mod-fx-card-playing .echo-b-glint { animation-duration: 2.6s; }
-.mod-fx-card-playing .echo-b-brass { animation: mod-fx-echo-b-answer 3.9s ease-out both; }
-/* The brass edge brightens once for the call and once for the answer. */
+.mod-fx-card-playing .echo-b-ivy { animation-duration: 7s; }
+.mod-fx-card-playing .echo-b-rim { animation: mod-fx-echo-b-answer 3.9s ease-out both; }
+/* The parchment rim brightens once for the call and once for the answer. */
 @keyframes mod-fx-echo-b-answer {
-    0%, 100% { filter: drop-shadow(0 1px 0 rgb(0 0 0 / .7)); }
-    16%, 48% { filter: drop-shadow(0 0 4px rgb(238 233 217 / .7)) brightness(1.3); }
-    32%, 64% { filter: drop-shadow(0 1px 0 rgb(0 0 0 / .7)); }
+    0%, 100% { opacity: .6; filter: drop-shadow(0 0 1px rgb(0 0 0 / .8)); }
+    16%, 48% { opacity: 1; filter: drop-shadow(0 0 4px rgb(209 170 101 / .8)); }
+    32%, 64% { opacity: .6; filter: drop-shadow(0 0 1px rgb(0 0 0 / .8)); }
+}
+/* While the effects run, the card's caption strip takes the webpage's leaf green tab bar. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    html:not(.mod-fx-paused) .mod-card-echoes.mod-fx-card .mod-card-label { transition: background-color .35s ease-out; }
+    html:not(.mod-fx-paused) .mod-card-echoes.mod-fx-card:is(:hover, .mod-fx-card-playing) .mod-card-label { background-color: rgb(41 57 46 / .94); }
 }
 
 /* ---------- CHIM / Skyrim: snowfall; a dragon passes, FUS RO DAH lights up the word walls ---------- */
@@ -659,7 +675,7 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
 .echo-fireflies, .echo-leaves { inset: 0; }
 .echo-fly {
     position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #eee9d9;
-    box-shadow: 0 0 4px 2px rgb(181 138 69 / .55);
+    box-shadow: 0 0 4px 2px rgb(209 170 101 / .5);
     animation: mod-fx-echo-wander 7s ease-in-out infinite alternate paused, mod-fx-echo-blink 3.2s ease-in-out infinite paused;
 }
 @keyframes mod-fx-echo-wander { 0% { translate: 0 0; } 50% { translate: 7px -5px; } 100% { translate: -4px -11px; } }
@@ -671,9 +687,9 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
     animation: mod-fx-echo-sway 2.8s ease-in-out infinite alternate paused;
 }
 .echo-leaf-art { inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .5)); }
-.echo-leaf-art path { fill: #8a9455; }
-.echo-leaf-lane:nth-child(odd) .echo-leaf-art path { fill: #b58a45; }
-.echo-leaf-art .echo-leaf-vein { fill: none; stroke: #eee9d9; stroke-width: .6; opacity: .45; }
+.echo-leaf-art path { fill: #3c5a49; stroke: #7d9a68; stroke-width: .5; }
+.echo-leaf-lane:nth-child(odd) .echo-leaf-art path { fill: #7d9a68; stroke: #2c4437; }
+.echo-leaf-art .echo-leaf-vein { fill: none; stroke: #eee9d9; stroke-width: .6; opacity: .55; }
 @keyframes mod-fx-echo-fall { from { transform: translate3d(0, -8%, 0); } to { transform: translate3d(9%, 104%, 0); } }
 @keyframes mod-fx-echo-sway { from { transform: translateX(-60%) rotate(-28deg); } to { transform: translateX(60%) rotate(34deg); } }
 @media (hover: hover) and (pointer: fine) {
@@ -684,7 +700,7 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
 .mod-fx-playing :is(.echo-dusk, .echo-fireflies) { opacity: 1; }
 .mod-fx-playing .echo-leaf-lane { opacity: .9; }
 .mod-fx-playing :is(.echo-fly, .echo-leaf-lane, .echo-leaf) { animation-play-state: running; }
-/* Show, 3.9s: broken rings of speech leave the couple (parchment), then the lit mill answers (brass);
+/* Show, 3.9s: broken rings of speech leave the couple (parchment), then the lit mill answers (tab gold);
    as the last answer fades, a brightened copy of the card's own art lifts the title (an overlay cannot
    blend through the layer's stacking context). Everything clears by the end. */
 .echo-ripples { inset: 0; width: 100%; height: 100%; }
@@ -692,8 +708,8 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
     fill: none; stroke-width: 2px; stroke-linecap: round; stroke-dasharray: 17 8; vector-effect: non-scaling-stroke;
     opacity: 0; transform-box: fill-box; transform-origin: center;
 }
-.echo-ripple-call { stroke: #eee9d9; filter: drop-shadow(0 0 2px rgb(41 45 36 / .9)); }
-.echo-ripple-reply { stroke: #d2a65c; filter: drop-shadow(0 0 2px rgb(41 45 36 / .9)); }
+.echo-ripple-call { stroke: #eee9d9; filter: drop-shadow(0 0 2px rgb(32 53 41 / .95)); }
+.echo-ripple-reply { stroke: #d1aa65; filter: drop-shadow(0 0 2px rgb(32 53 41 / .95)); }
 .mod-fx-playing .echo-ripple { animation: mod-fx-echo-ripple 1.6s cubic-bezier(.2, .55, .35, 1) both; }
 .mod-fx-playing .echo-ripple-call.echo-ripple-0 { animation-delay: .15s; }
 .mod-fx-playing .echo-ripple-call.echo-ripple-1 { animation-delay: .5s; }
