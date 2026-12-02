@@ -148,7 +148,7 @@
         dialectic: () => svg(ring('dia-b-enamel', 'dia-b-bulbs', 'dia-b-bulbs-lit'), 'mod-fx-border mod-fx-border-dialectic', null),
         stobe: () => span('mod-fx-border mod-fx-border-stobe', [span('stobe-b-haze'), span('stobe-b-rust'), span('stobe-b-grit')]),
         reign: () => svg(ring('reign-b-glint'), 'mod-fx-border mod-fx-border-reign', null),
-        echoes: () => svg(ring('echo-b-moss', 'echo-b-brass', 'echo-b-glint'), 'mod-fx-border mod-fx-border-echoes', null),
+        echoes: () => svg(ring('echo-b-leaf', 'echo-b-ivy', 'echo-b-rim', 'echo-b-glint'), 'mod-fx-border mod-fx-border-echoes', null),
     };
 
     // Only installed cards (links with an href) are decorated; disabled cards stay inert.
