@@ -41,7 +41,7 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
 .mod-card-dialectic { --mod-fx-edge: #c39a58; }
 .mod-card-stobe { --mod-fx-edge: #8c6a48; }
 .mod-card-reign { --mod-fx-edge: #c9a227; }
-.mod-card-echoes { --mod-fx-edge: #b58a45; }
+.mod-card-echoes { --mod-fx-edge: #2c4437; }
 /* While a themed border shows, it replaces the plain accent hover ring. */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     html:not(.mod-fx-paused) .mod-card.mod-fx-card:is(:hover, .mod-fx-card-playing) { border-color: var(--mod-fx-edge); box-shadow: none; }

@@ -1624,7 +1624,9 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
         .mod-card-dialectic { --mod-card-accent: #ffb641; }
         .mod-card-lorkhan { --mod-card-accent: #bc9d5a; }
         .mod-card-reign { --mod-card-accent: #c9a227; }
-        .mod-card-echoes { --mod-card-accent: #b58a45; }
+        .mod-card-echoes { --mod-card-accent: #2c4437; }
+        /* Leaf green is too dark for a focus ring on the dark page; parchment keeps keyboard focus visible. */
+        .mod-card-echoes:focus-within { outline-color: #eee9d9; }
         .mod-card-reign .mod-card-name { color: #f5f6f8; font-family: "Times New Roman", Times, serif; font-weight: normal; }
         .mod-card-chim .mod-card-name { font-family: 'Pelagiad', serif; font-weight: normal; }
         .mod-card-stobe .mod-card-name { font-family: 'Rye', serif; font-weight: normal; }
