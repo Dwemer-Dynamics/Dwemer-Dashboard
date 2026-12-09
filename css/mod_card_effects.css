@@ -620,19 +620,19 @@ html.mod-fx-paused :is(.mod-fx, .mod-fx-border) { display: none; }
 /* Long fade plateaus and a soft halo keep the 2px motes from twinkling as they cross pixel edges. */
 @keyframes mod-fx-reign-drift { 0% { opacity: 0; transform: translate(0, 9px); } 30%, 60% { opacity: .5; } 100% { opacity: 0; transform: translate(8px, -14px); } }
 /* Show, 3.9s, one pass with no flashes: a broad warm band sweeps once left to right across the crown,
-   shield and REIGN letters (a brightened copy of the same artwork, clipped to them), leaving them gilded
+   shield, REIGN letters and subtitle (a brightened copy of the same artwork, clipped to them), leaving them gilded
    behind it; a soft light rides with the band; a gilded rule then traces outward from the centre over the
    art's own underline. Everything holds, then fades together. Percentages trace the 16:9 art. */
 .reign-shine {
     inset: 0; opacity: 0; background: var(--reign-art, none) center / 100% 100% no-repeat; filter: brightness(1.75) saturate(1.2);
     -webkit-mask: linear-gradient(105deg, rgb(0 0 0 / .5) 30%, #000 38%, #000 46%, transparent 54%) 100% 0 / 200% 100% no-repeat;
     mask: linear-gradient(105deg, rgb(0 0 0 / .5) 30%, #000 38%, #000 46%, transparent 54%) 100% 0 / 200% 100% no-repeat;
-    clip-path: polygon(44% 11%, 56% 11%, 56% 48%, 75% 48%, 75% 69%, 25% 69%, 25% 48%, 44% 48%);
+    clip-path: polygon(44% 11%, 56% 11%, 56% 48%, 75% 48%, 75% 75%, 85% 75%, 85% 85%, 15% 85%, 15% 75%, 25% 75%, 25% 48%, 44% 48%);
 }
 /* Pseudo layers on the Reign overlay itself: ::before is the broad light band, ::after the traced rule. */
 .mod-fx-reign::before, .mod-fx-reign::after { content: ""; position: absolute; display: block; opacity: 0; pointer-events: none; }
 .mod-fx-reign::before {
-    left: 0; top: 6%; width: 100%; height: 70%;
+    left: 0; top: 6%; width: 100%; height: 82%;
     background: linear-gradient(105deg, transparent 30%, rgb(255 214 140 / .22) 42%, transparent 54%) 100% 0 / 200% 100% no-repeat;
     -webkit-mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
 }
