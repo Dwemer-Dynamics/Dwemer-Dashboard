@@ -12,7 +12,7 @@
     // Display names only; the installed catalog in the status reply decides which providers are offered.
     const PROVIDERS = {openrouter:'OpenRouter', openai:'OpenAI', inworld:'Inworld', deepgram:'Deepgram', google:'Google',
         azure:'Azure', elevenlabs:'ElevenLabs', replicate:'Replicate', cartesia:'Cartesia', nano_gpt:'Nano-GPT', deepl:'DeepL',
-        groq:'Groq', ploofy:'Ploofy', atlascloud:'AtlasCloud', custom_openai:'Custom OpenAI-compatible'};
+        groq:'Groq', ploofy:'Ploofy', atlascloud:'AtlasCloud', ollama_cloud:'Ollama Cloud', custom_openai:'Custom OpenAI-compatible'};
     // Catalog providers listed without an Add key slot; their already saved keys still show and stay editable.
     const NO_NEW_KEYS = new Set(['custom_openai']);
     const MESSAGES = {
