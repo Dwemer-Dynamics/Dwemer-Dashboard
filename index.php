@@ -306,7 +306,7 @@ if (function_exists('deferredDashboardAutomaticBackupInit')) {
 // Reign applies migrations before accepting requests; inspect its managed runtime, never launch a second server.
 $reignUpdateStatus = 'unavailable';
 $reignUpdateDetail = 'ReignServer is not installed; database versioning was not checked.';
-if ((is_file('/var/www/html/ReignServer/runtime/current/ReignServer') || is_file('/var/www/html/ReignServer/runtime/current/ReignBetaServer'))) {
+if (is_file('/var/www/html/ReignServer/runtime/current/ReignServer')) {
     $reignUpdateDetail = 'ReignServer is stopped or unavailable; database versioning will be checked when it starts.';
     $reignHealthJson = @file_get_contents('http://127.0.0.1:5101/health', false,
         stream_context_create(['http' => ['timeout' => 2, 'follow_location' => 0]]), 0, 16384);
@@ -361,7 +361,7 @@ $dbUpdateLines = array_values(array_filter([
     ['status' => $dialecticUpdateStatus, 'detail' => $dialecticUpdateDetail, 'installed' => $dialecticRoot !== '' && is_file($dialecticRoot . '/ui/home.php')],
     ['status' => $stobeUpdateStatus, 'detail' => $stobeUpdateDetail, 'installed' => $stobeRoot !== '' && is_file($stobeRoot . '/ui/home.php')],
     ['status' => $reignUpdateStatus, 'detail' => $reignUpdateDetail,
-        'installed' => is_file('/var/www/html/ReignServer/runtime/current/ReignServer') || is_file('/var/www/html/ReignServer/runtime/current/ReignBetaServer')],
+        'installed' => is_file('/var/www/html/ReignServer/runtime/current/ReignServer')],
 ], static fn(array $line): bool => $line['installed'] && (string) $line['status'] !== 'unavailable'));
 
 $patreonCampaignUrl = 'https://www.patreon.com/DwemerDynamics';
@@ -408,7 +408,7 @@ $modCards = [
         'versionFiles' => ['versionnumber.txt', 'version.txt', '.version_number.txt']],
     ['name' => 'REIGN', 'game' => 'Mount & Blade II: Bannerlord', 'image' => 'reign-logo.png', 'url' => $reignUrl,
         'versionFiles' => ['.version_number.txt'],
-        'root' => (is_file('/var/www/html/ReignServer/runtime/current/ReignServer') || is_file('/var/www/html/ReignServer/runtime/current/ReignBetaServer')) ? '/var/www/html/ReignServer/runtime/current' : ''],
+        'root' => (is_file('/var/www/html/ReignServer/runtime/current/ReignServer')) ? '/var/www/html/ReignServer/runtime/current' : ''],
     ['name' => 'ECHOES', 'game' => 'Mirthwood', 'image' => 'echoes-rail.jpg', 'url' => $echoesLocal ? 'http://127.0.0.1:17841/' : '',
         'root' => $echoesInstalled ? $echoesRoot : '', 'installed' => $echoesInstalled, 'note' => $echoesNote,
         'version' => $echoesInstalled ? (dashboard_echoes_version($echoesRoot . '/bundle/manifest.json') ?? 'Version unavailable') : null],
@@ -2192,7 +2192,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
                         $installed = $mod['installed'];
                         $versionLabel = $mod['version'];
                     } else {
-                        $installed = $mod['root'] !== '' && ($mod['name'] === 'REIGN' ? (is_file($mod['root'] . '/ReignServer') || is_file($mod['root'] . '/ReignBetaServer')) : is_file($mod['root'] . '/ui/home.php'));
+                        $installed = $mod['root'] !== '' && ($mod['name'] === 'REIGN' ? (is_file($mod['root'] . '/ReignServer')) : is_file($mod['root'] . '/ui/home.php'));
                         $versionLabel = $installed && isset($mod['versionFiles'])
                             ? (dashboard_server_version($mod['root'], $mod['versionFiles']) ?? 'Version unavailable') : null;
                     }
