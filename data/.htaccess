@@ -1,0 +1,3 @@
+# Backups, backup settings and runtime files here are read by PHP only. Never serve them over HTTP.
+# This applies only where Apache allows .htaccess overrides for the Dashboard folder.
+Require all denied

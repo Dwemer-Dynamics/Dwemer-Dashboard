@@ -82,6 +82,53 @@ try {
         sm_action_finish($result['ok'], !$result['ok'] ? 'Compacting ' . $database . ' failed.'
             : (!empty($result['warning']) ? $database . ' was busy and was skipped.' : $database . ' was compacted.'), [$result]);
     }
+    if (in_array($operation, ['cancel_backend','terminate_backend'], true)) {
+        $pid = filter_var($input['pid'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($pid === false) throw new InvalidArgumentException('Choose a session from the activity list.');
+        $terminate = $operation === 'terminate_backend';
+        $backendStart = $scalar('backend_start', 64);
+        if (strtotime($backendStart) === false) throw new InvalidArgumentException('Choose a session from the activity list.');
+        $signalled = sm_signal_backend($pid, $backendStart, $terminate);
+        sm_action_finish($signalled, $signalled ? ($terminate ? 'Session ' . $pid . ' was ended.' : 'Cancel was sent to session ' . $pid . '.')
+            : 'Session ' . $pid . ' could not be signalled. It may have just finished.');
+    }
+    if ($operation === 'delete_database') {
+        $database = sm_require_database($input['database'] ?? '');
+        if (!hash_equals($database, $scalar('confirm_name', 63))) throw new InvalidArgumentException('Type the exact database name to confirm. Nothing was deleted.');
+        session_write_close();
+        $deleted = sm_delete_database($database);
+        sm_action_finish(true, $database . ' was deleted. Its pre-delete backup ' . $deleted['backup'] . ' is in the backup list.');
+    }
+    if ($operation === 'duplicate_database') {
+        $database = sm_require_database($input['database'] ?? '');
+        $target = $scalar('new_name', 63);
+        session_write_close();
+        $created = sm_duplicate_database($database, $target);
+        sm_action_finish(true, $database . ' was copied to ' . $created . '.');
+    }
+    if (in_array($operation, ['verify_backup','pin_backup'], true)) {
+        if ($scalar('source') !== 'automatic') throw new InvalidArgumentException('Only automatic and pre-delete backups can be verified or pinned.');
+        $filename = $scalar('filename');
+        $path = sm_backup_file('automatic', $filename, true);
+        session_write_close();
+        $verification = $operation === 'verify_backup' ? dashboardVerifyBackupFile($path) : null;
+        $pinned = $scalar('pinned') === '1';
+        try {
+            if ($verification !== null) dashboardRecordBackupVerification($filename, $verification);
+            else dashboardUpdateBackupSettings(static function (array $settings) use ($filename, $pinned): array {
+                $settings['pinned'] = array_values(array_diff($settings['pinned'], [$filename]));
+                if ($pinned && count($settings['pinned']) >= DASHBOARD_MAX_PINNED_BACKUPS) {
+                    throw new InvalidArgumentException('You can pin up to ' . DASHBOARD_MAX_PINNED_BACKUPS . ' backups. Unpin one first. Nothing was changed.');
+                }
+                if ($pinned) $settings['pinned'][] = $filename;
+                return $settings;
+            });
+        } catch (RuntimeException $e) {
+            throw new StorageBackupException('The backup record could not be saved. Check that the Dashboard data folder is writable.');
+        }
+        if ($verification !== null) sm_action_finish($verification['ok'], ($verification['ok'] ? 'Verified: ' : 'Verification failed: ') . $filename . '. ' . $verification['detail']);
+        sm_action_finish(true, ($pinned ? 'Pinned: ' : 'Unpinned: ') . $filename . '.');
+    }
     if (in_array($operation, ['preview_restore','restore_backup','download_backup','delete_backup'], true)) {
         $source = $scalar('source'); $filename = $scalar('filename');
         if ($source === 'upload') {
@@ -93,7 +140,7 @@ try {
                 || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($upload['tmp_name'] ?? '')) throw new InvalidArgumentException('Choose a complete backup file. Check the server upload limit if the file is too large.');
             $filename = basename($upload['name']); $path = $upload['tmp_name'];
             if (!preg_match('/\.sql$/i', $filename)) throw new InvalidArgumentException('Choose a supported SQL backup.');
-        } else $path = sm_backup_file($source, $filename);
+        } else $path = sm_backup_file($source, $filename, in_array($operation, ['download_backup','delete_backup'], true));
         if ($operation === 'download_backup') {
             if ($source !== 'automatic') throw new InvalidArgumentException('This backup is restore-only.');
             header('Content-Type: application/octet-stream');
@@ -144,8 +191,12 @@ try {
         $keep = filter_var($input['keep'] ?? null, FILTER_VALIDATE_INT);
         $enabled = $scalar('enabled');
         if ($keep === false || $keep < 1 || $keep > 10 || !in_array($enabled, ['0','1'], true)) throw new InvalidArgumentException('Choose 1–10 backups to keep.');
+        $interval = filter_var($input['interval_hours'] ?? null, FILTER_VALIDATE_INT);
+        if (!in_array($interval, DASHBOARD_BACKUP_INTERVALS, true)) throw new InvalidArgumentException('Choose how often automatic backups run.');
+        $maxAge = filter_var($input['max_age_days'] ?? null, FILTER_VALIDATE_INT);
+        if ($maxAge === false || $maxAge < 0 || $maxAge > 3650) throw new InvalidArgumentException('Choose 0–3650 days for the age limit.');
         try {
-            dashboardSaveBackupSettings(['enabled' => $enabled === '1', 'keep' => $keep]);
+            dashboardSaveBackupSettings(['enabled' => $enabled === '1', 'keep' => $keep, 'interval_hours' => $interval, 'max_age_days' => $maxAge]);
         } catch (RuntimeException $e) {
             throw new StorageBackupException('Automatic backup settings could not be saved. Check that the Dashboard data folder is writable.');
         }

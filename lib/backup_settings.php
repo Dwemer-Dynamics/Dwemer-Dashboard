@@ -9,8 +9,13 @@ function dashboardBackupSettingsPath(): string
 
 function dashboardDefaultBackupSettings(): array
 {
-    return ['enabled' => false, 'keep' => 5, 'last_backup_at' => null];
+    return ['enabled' => false, 'keep' => 5, 'last_backup_at' => null, 'interval_hours' => 0, 'max_age_days' => 0,
+        'pinned' => [], 'verified' => []];
 }
+
+// Minimum gaps between automatic backups that the settings form offers. 0 means every Dashboard open.
+const DASHBOARD_BACKUP_INTERVALS = [0, 6, 12, 24, 168];
+const DASHBOARD_MAX_PINNED_BACKUPS = 200;
 
 // Accept only known keys and safe values; anything else falls back to the defaults.
 function dashboardNormalizeBackupSettings(array $values): array
@@ -21,6 +26,21 @@ function dashboardNormalizeBackupSettings(array $values): array
     if (is_int($keep) && $keep > 0 && $keep < 100) $settings['keep'] = $keep;
     $last = $values['last_backup_at'] ?? null;
     if (is_string($last) && strtotime($last) !== false) $settings['last_backup_at'] = $last;
+    if (in_array($values['interval_hours'] ?? null, DASHBOARD_BACKUP_INTERVALS, true)) $settings['interval_hours'] = $values['interval_hours'];
+    $age = $values['max_age_days'] ?? null;
+    if (is_int($age) && $age >= 0 && $age <= 3650) $settings['max_age_days'] = $age;
+    // Pins and verification results are keyed by backup filename; only well-formed names are kept.
+    foreach (is_array($values['pinned'] ?? null) ? $values['pinned'] : [] as $name) {
+        if (is_string($name) && preg_match('/^(?:auto_backup_[A-Za-z0-9_.-]+\.sql|predelete_[A-Za-z0-9_.-]+\.dump)$/', $name)) $settings['pinned'][] = $name;
+    }
+    $settings['pinned'] = array_slice(array_values(array_unique($settings['pinned'])), -DASHBOARD_MAX_PINNED_BACKUPS);
+    foreach (is_array($values['verified'] ?? null) ? $values['verified'] : [] as $name => $result) {
+        if (is_string($name) && preg_match('/^(?:auto_backup_[A-Za-z0-9_.-]+\.sql|predelete_[A-Za-z0-9_.-]+\.dump)$/', $name)
+            && is_array($result) && is_bool($result['ok'] ?? null) && is_int($result['at'] ?? null)) {
+            $settings['verified'][$name] = ['ok' => $result['ok'], 'at' => $result['at'], 'detail' => substr((string)($result['detail'] ?? ''), 0, 200)];
+        }
+    }
+    $settings['verified'] = array_slice($settings['verified'], -200, null, true);
     return $settings;
 }
 
@@ -79,12 +99,43 @@ function dashboardBackupSettings(): array
     return $migrated;
 }
 
+// Read, change and save the settings under an exclusive lock beside the file, so concurrent writers
+// (settings form, pins, verification records) never drop each other's changes.
+function dashboardUpdateBackupSettings(callable $change): array
+{
+    $directory = dirname(dashboardBackupSettingsPath());
+    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
+        throw new RuntimeException('Could not create the backup folder.');
+    }
+    $lock = @fopen($directory . '/.settings.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) throw new RuntimeException('Could not lock backup settings.');
+    // Keep the lock writable for both the web account and command-line maintenance, like the settings file.
+    @chmod($directory . '/.settings.lock', 0664);
+    try {
+        $settings = dashboardNormalizeBackupSettings($change(dashboardBackupSettings()));
+        dashboardWriteBackupSettings($settings);
+        return $settings;
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
 // Merge changes into the current settings and save them.
 function dashboardSaveBackupSettings(array $changes): array
 {
-    $settings = dashboardNormalizeBackupSettings(array_merge(dashboardBackupSettings(), $changes));
-    dashboardWriteBackupSettings($settings);
-    return $settings;
+    return dashboardUpdateBackupSettings(static fn(array $settings): array => array_merge($settings, $changes));
+}
+
+// Save one backup's verification result, or forget a deleted backup by passing null.
+function dashboardRecordBackupVerification(string $filename, ?array $result): void
+{
+    dashboardUpdateBackupSettings(static function (array $settings) use ($filename, $result): array {
+        unset($settings['verified'][$filename]);
+        if ($result === null) $settings['pinned'] = array_values(array_diff($settings['pinned'], [$filename]));
+        else $settings['verified'][$filename] = ['ok' => $result['ok'], 'at' => time(), 'detail' => $result['detail']];
+        return $settings;
+    });
 }
 
 // Replace the settings file atomically so a reader never sees a partial file.

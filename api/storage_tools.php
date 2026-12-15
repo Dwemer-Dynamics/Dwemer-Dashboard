@@ -12,14 +12,15 @@ try {
         require_once dirname(__DIR__) . '/lib/backup_settings.php';
         // Settings come from Dashboard JSON, so backup files and recovery stay listed when the database is down.
         $settings = dashboardBackupSettings();
-        $data = ['backups' => sm_backup_list($offset, trim($search)),
-            'automatic' => ['enabled' => $settings['enabled'], 'keep' => $settings['keep'] <= 10 ? $settings['keep'] : 5]];
+        $data = ['backups' => sm_backup_list($offset, trim($search), $settings),
+            'automatic' => ['enabled' => $settings['enabled'], 'keep' => $settings['keep'] <= 10 ? $settings['keep'] : 5,
+                'interval_hours' => $settings['interval_hours'], 'max_age_days' => $settings['max_age_days']]];
     } elseif ($view === 'sizes') {
         // Home page storage strip: database names and sizes only.
         $databases = sm_database_sizes();
         $truncated = count($databases) > 50;
-        $databases = array_slice($databases, 0, 50);
-        $data = ['databases' => $databases, 'truncated' => $truncated, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
+        $databases = array_map(static fn(array $database): array => $database + ['protected' => sm_database_protection($database['name'])['reason'] !== null], array_slice($databases, 0, 50));
+        $data = ['delete_fail_safe' => sm_database_protection('')['fail_safe'], 'databases' => $databases, 'truncated' => $truncated, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
     } elseif ($view === 'health') {
         require_once dirname(__DIR__) . '/lib/automatic_backup.php';
         $data = ['health' => sm_health()];
