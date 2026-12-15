@@ -1,0 +1,38 @@
+name: Patreon supporter sync
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: patreon-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: patreon
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refresh patron list from Patreon
+        env:
+          PATREON_ACCESS_TOKEN: ${{ secrets.PATREON_ACCESS_TOKEN }}
+        run: php tools/patreon_sync_api.php
+
+      - name: Commit changes
+        run: |
+          if git diff --quiet -- data/patron_members.generated.json; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/patron_members.generated.json
+          git commit -m "Refresh Patreon supporters ($(date -u +%Y-%m-%d))"
+          git push origin HEAD:main
