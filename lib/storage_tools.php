@@ -79,7 +79,8 @@ function sm_cluster_connect()
     throw new RuntimeException('The PostgreSQL server is not responding.');
 }
 
-// Every database in the cluster with its size. Bounded and read-only; sizes the account cannot read are null.
+// Every database in the cluster with its size, largest first. Bounded to 51 rows so callers can tell when more
+// than 50 exist; read-only; sizes the account cannot read are null.
 function sm_database_sizes(): array
 {
     $conn = sm_cluster_connect();
@@ -89,7 +90,7 @@ function sm_database_sizes(): array
         }
         $result = @pg_query($conn, "SELECT datname AS name,
                 CASE WHEN has_database_privilege(oid, 'CONNECT') THEN pg_database_size(oid) END AS bytes
-            FROM pg_database WHERE NOT datistemplate ORDER BY bytes DESC NULLS LAST, name LIMIT 50");
+            FROM pg_database WHERE NOT datistemplate ORDER BY bytes DESC NULLS LAST, name LIMIT 51");
         if (!$result) throw new RuntimeException('Database sizes could not be read.');
         $databases = array_map(static fn(array $row): array => ['name' => $row['name'],
             'bytes' => $row['bytes'] === null ? null : (int)$row['bytes']], pg_fetch_all($result) ?: []);

@@ -374,6 +374,10 @@ textarea {
     background: var(--panel);
 }
 
+.sm-table-wrap-full {
+    max-height: none;
+}
+
 .sm-table {
     width: 100%;
     border-collapse: collapse;

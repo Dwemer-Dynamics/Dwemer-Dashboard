@@ -1763,7 +1763,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
         .home-storage-mod {
             --storage-mod-accent: #8a9bb6;
             display: grid;
-            grid-template-columns: 104px minmax(0, 1fr) minmax(84px, auto);
+            grid-template-columns: minmax(104px, 40%) minmax(0, 1fr) minmax(84px, auto);
             align-items: center;
             gap: 12px;
         }
@@ -1783,6 +1783,8 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
             color: #ffffff;
             letter-spacing: 1px;
         }
+
+        .home-storage-mod-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
         .home-storage-mod-dot {
             flex: none;

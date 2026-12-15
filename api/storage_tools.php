@@ -17,7 +17,9 @@ try {
     } elseif ($view === 'sizes') {
         // Home page storage strip: database names and sizes only.
         $databases = sm_database_sizes();
-        $data = ['databases' => $databases, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
+        $truncated = count($databases) > 50;
+        $databases = array_slice($databases, 0, 50);
+        $data = ['databases' => $databases, 'truncated' => $truncated, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
     } else throw new InvalidArgumentException('These tools are not available in this scope.');
     echo json_encode(['ok' => true] + $data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {

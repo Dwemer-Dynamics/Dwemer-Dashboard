@@ -194,9 +194,15 @@
         const data = await request('api/storage_tools.php?view=sizes');
         if (ticket !== generation) return;
         const summary = panel(); summary.classList.add('sm-summary');
-        summary.append(metrics([['Databases',number(data.databases.length)],['Total size',bytes(data.total)]]));
+        summary.append(metrics([['Databases',number(data.databases.length)+(data.truncated ? '+' : '')],['Total size',bytes(data.total)+(data.truncated ? '+' : '')]]));
         content.append(summary);
-        if (data.databases.length) content.append(table(['Database','Size'],data.databases.map(item=>[item.name,item.bytes === null ? 'No access' : bytes(item.bytes)])));
+        if (data.truncated) content.append(note('Showing the 50 largest databases.'));
+        if (data.databases.length) {
+            // List every returned database; the shared table height cap would hide most of them.
+            const list = table(['Database','Size'],data.databases.map(item=>[item.name,item.bytes === null ? 'No access' : bytes(item.bytes)]));
+            list.classList.add('sm-table-wrap-full');
+            content.append(list);
+        }
         else content.append(note('No databases found.','sm-empty'));
         const shared = panel('Backups for the whole setup');
         shared.style.marginTop = '16px';

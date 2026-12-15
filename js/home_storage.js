@@ -41,7 +41,12 @@
         name.className = 'home-storage-mod-name';
         const dot = document.createElement('span');
         dot.className = 'home-storage-mod-dot'; dot.setAttribute('aria-hidden', 'true');
-        name.append(dot, String(database.name));
+        // Long names are ellipsized by CSS; the tooltip keeps the full name readable.
+        const text = document.createElement('span');
+        text.className = 'home-storage-mod-label';
+        text.textContent = String(database.name);
+        name.title = String(database.name);
+        name.append(dot, text);
         const meter = document.createElement('span');
         meter.className = 'home-storage-mod-meter'; meter.setAttribute('aria-hidden', 'true');
         const bar = document.createElement('span');
