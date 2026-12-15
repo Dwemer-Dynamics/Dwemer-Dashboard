@@ -1138,8 +1138,26 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
             color: #d8e3f2;
             font: normal 18px/1.1 'MagicCards', serif;
             letter-spacing: 1px;
+            word-spacing: 5px;
             overflow-wrap: anywhere;
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
+        .keys-group-icon {
+            flex: none;
+            width: 24px;
+            height: 24px;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            border-radius: 6px;
+            background: #3a3a3a;
+            color: #dddddd;
+            font: bold 13px/1 'Segoe UI', system-ui, sans-serif;
+            letter-spacing: 0;
+        }
+        .keys-group-icon img { width: 100%; height: 100%; object-fit: contain; }
         .keys-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
         .keys-row { min-width: 0; }
         .keys-row-head { display: flex; align-items: center; gap: 10px; }

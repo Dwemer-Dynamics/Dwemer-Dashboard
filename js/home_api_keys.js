@@ -14,6 +14,9 @@
         azure:'Azure', elevenlabs:'ElevenLabs', replicate:'Replicate', cartesia:'Cartesia', nano_gpt:'Nano-GPT', deepl:'DeepL',
         groq:'Groq', ploofy:'Ploofy', atlascloud:'AtlasCloud', ollama_cloud:'Ollama Cloud', custom_openai:'Custom OpenAI-compatible',
         sunoapi:'SunoAPI.org', fal:'fal.ai', ace_step:'ACE-Step'};
+    // Providers with a logo at images/api-keys/<id>.png, the same art as the launcher's API Keys page.
+    const ICONS = new Set(['openrouter', 'openai', 'inworld', 'deepgram', 'google', 'azure', 'elevenlabs', 'replicate', 'cartesia',
+        'nano_gpt', 'deepl', 'groq', 'ploofy', 'atlascloud', 'ollama_cloud', 'sunoapi', 'fal', 'ace_step']);
     // Catalog providers listed without an Add key slot; their already saved keys still show and stay editable.
     const NO_NEW_KEYS = new Set(['custom_openai']);
     const MESSAGES = {
@@ -481,7 +484,19 @@
             const section = el('section', 'keys-group');
             section.dataset.name = providerName(provider);
             const items = el('ul', 'keys-items');
-            section.append(el('h3', 'keys-group-title', providerName(provider)), items);
+            // Like the launcher: the provider logo, a gear for custom endpoints, else the first letter.
+            const tile = el('span', 'keys-group-icon');
+            tile.setAttribute('aria-hidden', 'true');
+            if (ICONS.has(provider)) {
+                const icon = el('img');
+                Object.assign(icon, {src:'images/api-keys/' + provider + '.png', alt:'', width:24, height:24});
+                tile.append(icon);
+            } else {
+                tile.textContent = provider === 'custom_openai' ? '\u2699' : providerName(provider).charAt(0).toUpperCase();
+            }
+            const title = el('h3', 'keys-group-title');
+            title.append(tile, providerName(provider));
+            section.append(title, items);
             const group = {section, items, name:section.dataset.name};
             groups.set(provider, group);
             saved.filter((key) => key.provider === provider).forEach(addSaved);
