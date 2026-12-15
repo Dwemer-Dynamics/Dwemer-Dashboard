@@ -1,11 +1,13 @@
-// Homepage storage strip. Read-only: uses each server's Playthrough Saves overview API once per page load.
+// Homepage storage strip. Read-only: one bounded request for every database's size per page load.
 (() => {
     'use strict';
     const root = document.getElementById('home-storage');
     if (!root || !window.fetch) return;
-    const mods = JSON.parse(root.dataset.mods || '[]');
+    const list = root.querySelector('[data-storage-list]');
     const totalValue = root.querySelector('[data-storage-total]');
     const totalNote = root.querySelector('[data-storage-note]');
+    // Known mod databases keep their mod colour; any other database uses the neutral accent.
+    const accents = {dwemer:'chim', dialectic:'dialectic', stobe:'stobe'};
 
     function bytes(value) {
         const n = Math.max(0, Number(value) || 0);
@@ -31,45 +33,46 @@
             throw error;
         } finally { clearTimeout(timer); }
     }
-
-    async function measure(mod) {
-        const size = root.querySelector('[data-mod="' + mod.key + '"] .home-storage-mod-size');
-        let total = null, reason = 'Database size unavailable.';
-        try { total = byteCount((await request('api/data_manager.php?mod=' + encodeURIComponent(mod.key)))?.live?.database_bytes); }
-        catch (error) { reason = error.message; }
-        size.textContent = total === null ? 'Unavailable' : bytes(total);
-        if (total === null) { size.parentElement.classList.add('is-error'); size.title = reason; }
-        return total;
-    }
-    // Each bar is that mod's share of the measured total; a zero or missing total leaves every bar empty.
-    function drawBars(installed, totals, sum) {
-        installed.forEach((mod, index) => {
-            const bar = root.querySelector('[data-mod="' + mod.key + '"] .home-storage-mod-bar');
-            const value = totals[index];
-            if (!bar) return;
-            const share = sum > 0 && value !== null ? value / sum * 100 : 0;
-            bar.style.width = (value > 0 ? Math.min(100, Math.max(1, share)) : 0).toFixed(1) + '%';
-        });
+    function row(database, sum) {
+        const size = byteCount(database.bytes);
+        const item = document.createElement('li');
+        item.className = 'home-storage-mod' + (accents[database.name] ? ' home-storage-mod-' + accents[database.name] : '') + (size === null ? ' is-absent' : '');
+        const name = document.createElement('span');
+        name.className = 'home-storage-mod-name';
+        const dot = document.createElement('span');
+        dot.className = 'home-storage-mod-dot'; dot.setAttribute('aria-hidden', 'true');
+        name.append(dot, String(database.name));
+        const meter = document.createElement('span');
+        meter.className = 'home-storage-mod-meter'; meter.setAttribute('aria-hidden', 'true');
+        const bar = document.createElement('span');
+        bar.className = 'home-storage-mod-bar';
+        // Each bar is that database's share of the measured total; a zero or missing total leaves it empty.
+        const share = sum > 0 && size !== null ? size / sum * 100 : 0;
+        bar.style.width = (size > 0 ? Math.min(100, Math.max(1, share)) : 0).toFixed(1) + '%';
+        meter.append(bar);
+        const label = document.createElement('span');
+        label.className = 'home-storage-mod-size';
+        label.textContent = size === null ? 'No access' : bytes(size);
+        item.append(name, meter, label);
+        return item;
     }
 
     async function load() {
-        const installed = mods.filter(mod => mod.installed);
-        const totals = await Promise.all(installed.map(measure));
-        const measured = totals.filter(value => value !== null);
-        drawBars(installed, totals, measured.reduce((acc, value) => acc + value, 0));
-        if (!installed.length) {
-            totalValue.textContent = 'None';
-            totalNote.textContent = 'No mod installed';
-        } else if (!measured.length) {
+        try {
+            const data = await request('api/storage_tools.php?view=sizes');
+            const databases = Array.isArray(data.databases) ? data.databases : [];
+            const sum = byteCount(data.total) ?? 0;
+            list.replaceChildren(...databases.map(database => row(database, sum)));
+            totalValue.textContent = databases.length ? bytes(sum) : 'None';
+            if (!databases.length) totalNote.textContent = 'No databases found';
+        } catch (error) {
             totalValue.textContent = 'Unavailable';
-        } else {
-            totalValue.textContent = bytes(measured.reduce((acc, value) => acc + value, 0));
-            if (measured.length < installed.length) totalNote.textContent = 'Partial: ' + measured.length + ' of ' + installed.length + ' measured';
+            totalNote.textContent = error.message;
         }
     }
 
     // Start after the page has loaded so storage queries never delay the homepage.
-    const start = () => { load().catch(() => {}).finally(() => root.setAttribute('aria-busy', 'false')); };
+    const start = () => { load().finally(() => root.setAttribute('aria-busy', 'false')); };
     if (document.readyState === 'complete') start();
     else window.addEventListener('load', start, {once:true});
 })();

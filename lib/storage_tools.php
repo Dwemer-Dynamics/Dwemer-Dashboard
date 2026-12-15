@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/data_manager.php';
 require_once __DIR__ . '/storage_manager_actions.php';
 
 // Browser restore uploads must fit PHP's request and file limits. 0 means no configured limit.
@@ -26,18 +25,8 @@ function sm_upload_limit_message(): string
 }
 
 // Resolve only the established backup directories; never accept paths from a browser.
-function sm_backup_directory(string $mod, string $source): string
+function sm_backup_directory(string $source): string
 {
-    if ($mod === 'stobe') {
-        $root = dm_server_root('StobeServer');
-        if (!$root) throw new RuntimeException('STOBE is not installed.');
-        return match ($source) {
-            'manual' => $root . '/ui/data/manualbackup',
-            'db_backups' => $root . '/data/db_backups',
-            default => throw new InvalidArgumentException('Unknown backup location.'),
-        };
-    }
-    if ($mod !== 'all') throw new InvalidArgumentException('Use Distro for shared backups.');
     return match ($source) {
         'manual' => dirname(__DIR__) . '/data/manualbackup',
         'automatic' => dirname(__DIR__) . '/data/databasebackups',
@@ -45,63 +34,138 @@ function sm_backup_directory(string $mod, string $source): string
     };
 }
 
-function sm_backup_file(string $mod, string $source, string $name): string
+function sm_backup_file(string $source, string $name): string
 {
-    if ($name === '' || basename($name) !== $name || str_contains($name, '\\') || !preg_match('/\.sql(?:\.gz)?$/i', $name)) {
+    if ($name === '' || basename($name) !== $name || str_contains($name, '\\') || !preg_match('/\.sql$/i', $name)
+        || ($source === 'automatic' && !str_starts_with($name, 'auto_backup_'))) {
         throw new InvalidArgumentException('Choose a valid SQL backup.');
     }
-    if ($mod === 'all' && (($source === 'automatic' && !str_starts_with($name, 'auto_backup_')) || str_ends_with(strtolower($name), '.gz'))) {
-        throw new InvalidArgumentException('Unsupported shared backup.');
-    }
-    $directory = realpath(sm_backup_directory($mod, $source));
+    $directory = realpath(sm_backup_directory($source));
     $file = $directory ? realpath($directory . '/' . $name) : false;
     if (!$file || dirname($file) !== $directory || !is_file($file)) throw new InvalidArgumentException('The backup is no longer available.');
     return $file;
 }
 
 // Lists inspect filenames and sizes only, never SQL contents. Render a bounded page.
-function sm_backup_list(string $mod, int $offset, string $search): array
+function sm_backup_list(int $offset, string $search): array
 {
     $files = [];
-    foreach ($mod === 'stobe' ? ['db_backups', 'manual'] : ['automatic', 'manual'] as $source) {
-        $directory = sm_backup_directory($mod, $source);
+    foreach (['automatic', 'manual'] as $source) {
+        $directory = sm_backup_directory($source);
         foreach (is_dir($directory) ? new DirectoryIterator($directory) : [] as $entry) {
             if (!$entry->isFile() || $entry->isLink()) continue;
             $name = $entry->getFilename();
-            if (!preg_match($mod === 'stobe' ? '/\.sql(?:\.gz)?$/i' : '/\.sql$/', $name)
-                || ($mod === 'all' && $source === 'automatic' && !str_starts_with($name, 'auto_backup_'))
+            if (!preg_match('/\.sql$/', $name)
+                || ($source === 'automatic' && !str_starts_with($name, 'auto_backup_'))
                 || ($search !== '' && stripos($name, $search) === false)) continue;
-            $scope = $mod === 'stobe' ? null : sm_backup_scope('', $name);
+            $scope = sm_backup_scope('', $name);
             $files[] = ['filename' => $name, 'source' => $source, 'size' => $entry->getSize(), 'modified' => $entry->getMTime(),
-                'scope' => $mod === 'stobe' ? 'STOBE' : $scope['scope_short_label'],
+                'scope' => $scope['scope_short_label'],
                 'can_restore' => empty($scope['cluster']), 'can_recover' => !empty($scope['cluster']),
-                'can_download' => $mod === 'stobe' || $source === 'automatic',
-                'can_delete' => $mod === 'stobe' || $source === 'automatic'];
+                'can_download' => $source === 'automatic', 'can_delete' => $source === 'automatic'];
         }
     }
     usort($files, static fn($a, $b) => $b['modified'] <=> $a['modified']);
     return ['items' => array_slice($files, $offset, 50), 'total' => count($files), 'offset' => $offset, 'limit' => 50];
 }
 
-// Version rows remain product-scoped and read-only; reset handlers live with the servers.
-function sm_version_list(string $mod, int $offset, string $search): array
+// Connect to the local cluster as the Distro account through a database that always exists.
+function sm_cluster_connect()
 {
-    $product = dm_products()[$mod] ?? null;
-    if (!$product || !($root = dm_server_root($product['dir']))) throw new InvalidArgumentException('Choose an installed mod.');
-    $conn = dm_connect(dm_connection_settings($mod, $root));
+    foreach (['postgres', 'template1'] as $database) {
+        $conn = @pg_connect("host=localhost port=5432 dbname={$database} user=dwemer password=dwemer connect_timeout=3", PGSQL_CONNECT_FORCE_NEW);
+        if ($conn) return $conn;
+    }
+    throw new RuntimeException('The PostgreSQL server is not responding.');
+}
+
+// Every database in the cluster with its size. Bounded and read-only; sizes the account cannot read are null.
+function sm_database_sizes(): array
+{
+    $conn = sm_cluster_connect();
     try {
-        dm_query($conn, 'BEGIN READ ONLY');
-        dm_query($conn, "SET LOCAL statement_timeout='2500ms'");
-        $exists = pg_fetch_result(dm_query($conn, "SELECT to_regclass('public.database_versioning') IS NOT NULL"), 0, 0) === 't';
-        $rows = []; $total = 0;
-        if ($exists) {
-            $filter = "strpos(lower(coalesce(to_jsonb(v)->>'tablename',to_jsonb(v)->>'table_name','')), lower($1)) > 0";
-            $total = (int)pg_fetch_result(dm_query($conn, "SELECT count(*) FROM public.database_versioning v WHERE $filter", [$search]), 0, 0);
-            $rows = pg_fetch_all(dm_query($conn, "SELECT coalesce(to_jsonb(v)->>'tablename',to_jsonb(v)->>'table_name','') AS name,
-                coalesce(to_jsonb(v)->>'version',to_jsonb(v)->>'version_value','') AS version
-                FROM public.database_versioning v WHERE $filter ORDER BY 1 LIMIT 50 OFFSET $2", [$search, $offset])) ?: [];
+        if (!@pg_query($conn, 'BEGIN READ ONLY') || !@pg_query($conn, "SET LOCAL statement_timeout='2500ms'")) {
+            throw new RuntimeException('Database sizes could not be read.');
         }
-        dm_query($conn, 'COMMIT');
-        return ['items' => $rows, 'total' => $total, 'offset' => $offset, 'limit' => 50, 'available' => $exists];
-    } finally { pg_close($conn); }
+        $result = @pg_query($conn, "SELECT datname AS name,
+                CASE WHEN has_database_privilege(oid, 'CONNECT') THEN pg_database_size(oid) END AS bytes
+            FROM pg_database WHERE NOT datistemplate ORDER BY bytes DESC NULLS LAST, name LIMIT 50");
+        if (!$result) throw new RuntimeException('Database sizes could not be read.');
+        $databases = array_map(static fn(array $row): array => ['name' => $row['name'],
+            'bytes' => $row['bytes'] === null ? null : (int)$row['bytes']], pg_fetch_all($result) ?: []);
+        @pg_query($conn, 'COMMIT');
+        return $databases;
+    } finally {
+        pg_close($conn);
+    }
+}
+
+// Maintenance covers every connectable database in the cluster: VACUUM FULL ANALYZE, one database at a time.
+function sm_run_maintenance(): array
+{
+    $conn = sm_cluster_connect();
+    try {
+        $result = @pg_query($conn, "SELECT datname FROM pg_database
+            WHERE datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT') ORDER BY datname");
+        if (!$result) throw new RuntimeException('The database list could not be read.');
+        $databases = pg_fetch_all_columns($result, 0);
+    } finally {
+        pg_close($conn);
+    }
+    $results = [];
+    foreach ($databases as $database) {
+        $output = [];
+        $exitCode = 0;
+        exec('PGPASSWORD=dwemer psql -h localhost -p 5432 -U dwemer -d ' . escapeshellarg($database)
+            . ' -v ON_ERROR_STOP=1 -c ' . escapeshellarg('VACUUM FULL ANALYZE;') . ' 2>&1', $output, $exitCode);
+        $results[] = ['label' => $database, 'ok' => $exitCode === 0, 'output' => trim(implode(PHP_EOL, $output))];
+    }
+    return $results;
+}
+
+// Replace the databases an older mod-only SQL backup names, then run it with psql. Full-cluster
+// backups never come here: they use safe recovery into a private PostgreSQL copy.
+function sm_restore_backup_file(string $path, string $destination, string &$error = ''): bool
+{
+    $scope = sm_backup_scope($path, null, true, $destination);
+    if (!empty($scope['cluster'])) throw new StorageBackupException('Full PostgreSQL backups must be restored with psql to a clean PostgreSQL instance.');
+    $targets = array_keys(array_filter(['dwemer' => !empty($scope['includes_dwemer']), 'stobe' => !empty($scope['includes_stobe']),
+        'dialectic' => !empty($scope['includes_dialectic'])])) ?: ['dwemer'];
+    foreach ($targets as $database) {
+        $conn = @pg_connect("host=localhost port=5432 dbname={$database} user=dwemer password=dwemer connect_timeout=3", PGSQL_CONNECT_FORCE_NEW);
+        if (!$conn) {
+            $error = "Failed to connect to {$database} database.";
+            return false;
+        }
+        try {
+            $schemas = @pg_query($conn, "SELECT schema_name FROM information_schema.schemata
+                WHERE schema_name <> 'information_schema' AND schema_name NOT LIKE 'pg_%'
+                ORDER BY CASE WHEN schema_name = 'public' THEN 1 ELSE 0 END, schema_name");
+            if (!$schemas) {
+                $error = "Failed to enumerate schemas for {$database}: " . trim((string)pg_last_error($conn));
+                return false;
+            }
+            foreach (pg_fetch_all_columns($schemas, 0) as $schema) {
+                if (!@pg_query($conn, 'DROP SCHEMA IF EXISTS ' . pg_escape_identifier($conn, $schema) . ' CASCADE')) {
+                    $error = "Failed to drop schema {$schema} in {$database}: " . trim((string)pg_last_error($conn));
+                    return false;
+                }
+            }
+            if (!@pg_query($conn, 'CREATE SCHEMA public')) {
+                $error = "Failed to recreate public schema in {$database}: " . trim((string)pg_last_error($conn));
+                return false;
+            }
+        } finally {
+            pg_close($conn);
+        }
+    }
+    $output = [];
+    $exitCode = 0;
+    exec('PGPASSWORD=dwemer psql -h localhost -p 5432 -U dwemer -d ' . escapeshellarg($targets[0])
+        . ' -v ON_ERROR_STOP=1 -f ' . escapeshellarg($path), $output, $exitCode);
+    if ($exitCode !== 0) {
+        $error = implode("\n", $output);
+        return false;
+    }
+    return true;
 }

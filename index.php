@@ -279,25 +279,6 @@ if ($dialecticRoot !== '') {
     }
 }
 
-if (
-    $herikaRoot !== '' &&
-    (
-        !isset($GLOBALS['DBDRIVER']) ||
-        trim(strval($GLOBALS['DBDRIVER'])) === '' ||
-        !class_exists('sql')
-    )
-) {
-    dashboardBootstrapHerikaProfile($herikaRoot);
-    $dbDriver = trim(strval($GLOBALS['DBDRIVER'] ?? ''));
-    if ($dbDriver !== '') {
-        require_once($herikaRoot . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . $dbDriver . '.class.php');
-    }
-}
-
-if ($herikaRoot !== '' && class_exists('sql') && (!isset($GLOBALS['db']) || !is_object($GLOBALS['db']))) {
-    $GLOBALS['db'] = new sql();
-}
-
 require_once(__DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'automatic_backup.php');
 if (function_exists('deferredDashboardAutomaticBackupInit')) {
     deferredDashboardAutomaticBackupInit();
@@ -414,14 +395,8 @@ $modCards = [
         'version' => $echoesInstalled ? (dashboard_echoes_version($echoesRoot . '/bundle/manifest.json') ?? 'Version unavailable') : null],
 ];
 $distroDebuggerUrl = 'distro_debugger.php';
-$databaseManagerUrl = 'data_manager.php?mod=all&view=playthroughs';
-$databaseManagerLabel = 'Playthrough Saves';
-// Sizes load in the browser after page load from the read-only Playthrough Saves APIs.
-$storageMods = [
-    ['key' => 'chim', 'label' => 'CHIM', 'installed' => $herikaRoot !== ''],
-    ['key' => 'dialectic', 'label' => 'DIALECTIC', 'installed' => $dialecticRoot !== ''],
-    ['key' => 'stobe', 'label' => 'STOBE', 'installed' => $stobeRoot !== ''],
-];
+$databaseManagerUrl = 'data_manager.php';
+$databaseManagerLabel = 'Database Manager';
 require_once(__DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'custom_mods.php');
 $customMods = dashboard_custom_mods(DASHBOARD_CUSTOM_MOD_REGISTRY);
 
@@ -1819,7 +1794,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
 
         .home-storage-mod.is-absent .home-storage-mod-dot { background: transparent; box-shadow: inset 0 0 0 1px #8a9bb6; }
 
-        /* Bar width is each mod's share of the measured total, set by home_storage.js; empty while loading. */
+        /* Bar width is each database's share of the measured total, set by home_storage.js; empty while loading. */
         .home-storage-mod-meter { height: 6px; border-radius: 999px; background: rgba(138, 155, 182, 0.14); overflow: hidden; }
         .home-storage-mod-bar { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--storage-mod-accent); transition: width 0.4s ease; }
         .home-storage-mod.is-absent .home-storage-mod-meter { background: transparent; box-shadow: inset 0 0 0 1px rgba(138, 155, 182, 0.22); }
@@ -1834,7 +1809,6 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
         }
 
         .home-storage-mod.is-absent .home-storage-mod-size { font-size: 13px; font-weight: 400; color: #9cadc3; }
-        .home-storage-mod.is-error .home-storage-mod-size { color: #ef6b6b; }
 
         .home-storage-manage {
             display: inline-flex;
@@ -2272,25 +2246,16 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
                 </ul>
             </section>
             <div class="home-status home-panel">
-            <section class="home-storage" id="home-storage" aria-labelledby="home-storage-title" aria-busy="true"
-                data-mods="<?= htmlspecialchars(json_encode($storageMods), ENT_QUOTES, 'UTF-8') ?>">
+            <section class="home-storage" id="home-storage" aria-labelledby="home-storage-title" aria-busy="true">
                 <div class="home-split-head">
                     <h2 class="home-storage-title" id="home-storage-title">Database storage</h2>
-                    <a class="home-storage-manage" href="data_manager.php?mod=all&amp;view=overview">Manage storage<span aria-hidden="true">&rarr;</span></a>
+                    <a class="home-storage-manage" href="data_manager.php">Manage storage<span aria-hidden="true">&rarr;</span></a>
                 </div>
                 <div class="home-storage-summary">
                     <strong class="home-storage-total" data-storage-total>Measuring…</strong>
                     <span class="home-storage-note" data-storage-note></span>
                 </div>
-                <ul class="home-storage-mods" aria-label="Database size by mod">
-                    <?php foreach ($storageMods as $storageMod): ?>
-                        <li class="home-storage-mod home-storage-mod-<?= htmlspecialchars($storageMod['key'], ENT_QUOTES, 'UTF-8') ?><?= $storageMod['installed'] ? '' : ' is-absent' ?>" data-mod="<?= htmlspecialchars($storageMod['key'], ENT_QUOTES, 'UTF-8') ?>">
-                            <span class="home-storage-mod-name"><span class="home-storage-mod-dot" aria-hidden="true"></span><?= htmlspecialchars($storageMod['label'], ENT_QUOTES, 'UTF-8') ?></span>
-                            <span class="home-storage-mod-meter" aria-hidden="true"><span class="home-storage-mod-bar"></span></span>
-                            <span class="home-storage-mod-size"><?= $storageMod['installed'] ? 'Measuring…' : 'Not installed' ?></span>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
+                <ul class="home-storage-mods" aria-label="Size by database" data-storage-list></ul>
                 <noscript><span class="home-storage-note">Enable JavaScript to measure storage.</span></noscript>
             </section>
             <?php

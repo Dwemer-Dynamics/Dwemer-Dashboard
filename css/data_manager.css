@@ -198,85 +198,6 @@ textarea {
     font-size: 14px;
 }
 
-.sm-brand-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    border-bottom: 1px solid #343a46;
-    gap: 10px;
-    padding-bottom: 14px;
-}
-
-.sm-brand {
-    --brand: #5e0505;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 220px;
-    min-height: 56px;
-    padding: 10px 18px;
-    border: 1px solid var(--brand);
-    border-radius: 8px;
-    background: var(--brand);
-    color: #fff;
-    font-size: 18px;
-    font-weight: 800;
-    position: relative;
-}
-
-.sm-brand-icon {
-    width: 24px;
-    height: 24px;
-    object-fit: contain;
-    flex: 0 0 auto;
-    border-radius: 3px;
-}
-
-.sm-brand-logo {
-    height: 30px;
-    max-width: calc(100% - 32px);
-    object-fit: contain;
-}
-
-.sm-brand[data-mod=chim] {
-    --brand: #f27c11;
-}
-
-.sm-brand[data-mod=stobe] {
-    --brand: #e6b76c;
-}
-
-.sm-brand[data-mod=dialectic] {
-    --brand: #ffb641;
-}
-.sm-brand[data-mod=lorkhan] {
-    --brand: #bc9d5a;
-}
-
-.sm-brand.is-active {
-    box-shadow: 0 0 0 2px rgba(255,255,255,.5), inset 0 1px rgba(255,255,255,.18);
-}
-
-.sm-brand.is-active::after {
-    content: '';
-    position: absolute;
-    bottom: -10px;
-    left: calc(50% - 5px);
-    border: 5px solid transparent;
-    border-bottom: 0;
-    border-top-color: #fff;
-}
-
-.sm-brand[data-mod=all].is-active {
-    background: #7c0f0f;
-    border-color: #b33a3a;
-}
-
-.sm-brand:hover {
-    filter: brightness(1.08);
-    text-decoration: none;
-}
-
 .sm-task-tabs {
     display: flex;
     gap: 8px;
@@ -396,16 +317,6 @@ textarea {
     min-width: 0;
 }
 
-.sm-settings-group {
-    background: var(--inset);
-}
-
-.sm-settings-group h3 {
-    padding-bottom: 12px;
-    margin-bottom: 14px;
-    border-bottom: 1px solid var(--line);
-}
-
 .sm-panel-title {
     display: flex;
     justify-content: space-between;
@@ -517,29 +428,8 @@ textarea {
     margin-top: 3px;
 }
 
-.sm-table .sm-badge {
-    margin-top: 6px;
-}
-
 .sm-name {
     font-weight: 600;
-}
-
-.sm-badge {
-    display: inline-block;
-    font-size: 12px;
-    padding: 2px 7px;
-    border: 1px solid #555c69;
-    border-radius: 4px;
-    background: #30353d;
-    color: #d4dae3;
-    line-height: 1.4;
-}
-
-.sm-badge.sm-loaded {
-    border-color: #4b8164;
-    color: #a2e1bb;
-    background: #23392d;
 }
 
 .sm-pager {
@@ -640,34 +530,6 @@ textarea {
 .sm-category strong {
     text-align: right;
     font-size: 14px;
-}
-
-.sm-details {
-    margin-top: 14px;
-}
-
-.sm-details summary {
-    cursor: pointer;
-    color: var(--accent);
-}
-
-.sm-details p {
-    margin-top: 8px;
-}
-
-.sm-details dl {
-    display: grid;
-    grid-template-columns: 160px 1fr;
-    gap: 8px 18px;
-}
-
-.sm-details dt {
-    color: var(--muted);
-}
-
-.sm-details dd {
-    margin: 0;
-    overflow-wrap: anywhere;
 }
 
 .sm-result {
@@ -859,14 +721,6 @@ textarea {
     color: var(--muted);
 }
 
-.sm-auto-saves .sm-field {
-    margin-bottom: 12px;
-}
-
-.sm-auto-saves .sm-form>.sm-grid {
-    margin-bottom: 12px;
-}
-
 /* Two numeric/short controls side by side inside one settings card. */
 .sm-inline-fields {
     display: grid;
@@ -877,74 +731,6 @@ textarea {
 .sm-inline-fields .sm-field {
     margin-bottom: 0;
     min-width: 0;
-}
-
-/* Bulk selection bar above the Playthrough Saves table. */
-.sm-bulk {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px 16px;
-    margin-bottom: 12px;
-    padding: 10px 14px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--panel);
-}
-
-.sm-bulk .sm-check {
-    font-weight: 600;
-}
-
-.sm-bulk-count {
-    flex: 1 1 auto;
-    min-width: 0;
-    margin: 0;
-}
-
-/* Checkbox sits inside the name cell so the mobile card layout is preserved. */
-.sm-pick {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    min-width: 0;
-}
-
-.sm-pick-box {
-    flex: 0 0 auto;
-    margin-top: 4px;
-}
-
-.sm-pick-text {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.sm-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 6px;
-}
-
-.sm-badges .sm-badge {
-    margin-top: 0;
-}
-
-.sm-name-list {
-    margin: 10px 0 0;
-    padding-left: 20px;
-    max-height: 220px;
-    overflow: auto;
-    overflow-wrap: anywhere;
-}
-
-.sm-name-list li {
-    margin-bottom: 4px;
-}
-
-.sm-name-list .sm-help {
-    display: inline;
 }
 
 @media(max-width:850px) {
@@ -962,10 +748,6 @@ textarea {
     }
     .sm-inline-fields {
         grid-template-columns: 1fr;
-    }
-    .sm-brand {
-        flex: 1 1 40%;
-        width: auto;
     }
     .sm-table th,.sm-table td {
         padding: 11px;
@@ -993,16 +775,6 @@ textarea {
     }
     .sm-header nav .sm-button,.sm-header nav button {
         padding: 8px 10px;
-    }
-    .sm-brand-tabs {
-        justify-content: space-between;
-    }
-    .sm-brand {
-        padding: 10px 8px;
-        min-height: 50px;
-    }
-    .sm-brand-logo {
-        height: 25px;
     }
     .sm-task-tabs {
         gap: 0;
@@ -1085,18 +857,6 @@ textarea {
     .sm-table td:first-child {
         display: block;
     }
-    .sm-bulk {
-        gap: 10px;
-    }
-    .sm-bulk button {
-        width: 100%;
-    }
-    .sm-bulk-count {
-        flex-basis: 100%;
-    }
-    .sm-name-list {
-        max-height: 40vh;
-    }
     .sm-table td:first-child:before,.sm-table td:last-child:before {
         display: none;
     }
@@ -1109,13 +869,6 @@ textarea {
     .sm-table button {
         min-height: 40px;
     }
-    .sm-details dl {
-        grid-template-columns: 1fr;
-        gap: 3px;
-    }
-    .sm-details dd {
-        margin-bottom: 10px;
-    }
     .sm-dialog-body,.sm-dialog-head {
         padding: 16px;
     }
@@ -1125,35 +878,4 @@ textarea {
     .sm-footer {
         line-height: 1.5;
     }
-}
-
-/* Storage and cleanup use one expandable row per server-owned category. */
-.sm-storage-total { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
-.sm-storage-total h3 { margin:0; }
-.sm-cleanup-row { border:1px solid var(--line); border-radius:8px; margin:8px 0; background:var(--panel); }
-.sm-cleanup-row > summary { display:flex; align-items:center; gap:12px; padding:14px 16px; cursor:pointer; list-style:none; }
-.sm-cleanup-row > summary::-webkit-details-marker { display:none; }
-.sm-cleanup-row > summary::before { content:'▸'; color:var(--accent); }
-.sm-cleanup-row[open] > summary::before { content:'▾'; }
-.sm-cleanup-row > summary strong { flex:1; }
-.sm-cleanup-row > summary:focus-visible,.sm-size-help > summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-.sm-category-size { font-variant-numeric:tabular-nums; white-space:nowrap; }
-.sm-expand-hint { font-size:12px; color:var(--muted); }
-.sm-cleanup-body { border-top:1px solid var(--line); padding:12px 16px 16px; }
-.sm-cleanup-body > .sm-help:first-child { margin-top:0; }
-.sm-cleanup-body .sm-inline-fields { max-width:640px; }
-.sm-cleanup-body > button { margin-top:10px; }
-.sm-kept-data { margin:22px 0 12px; }
-.sm-kept-row { display:grid; grid-template-columns:1fr auto; gap:2px 16px; border-bottom:1px solid var(--line); padding:10px 0; }
-.sm-kept-row .sm-help { grid-column:1/-1; margin:0; }
-.sm-size-help { color:var(--muted); font-size:13px; margin:12px 0 20px; }
-.sm-size-help > summary { cursor:pointer; }
-.sm-native-manager { display:block; width:100%; height:calc(100vh - 240px); min-height:600px; border:0; }
-@media(max-width:600px) {
-    .sm-cleanup-row > summary { flex-wrap:wrap; gap:6px 10px; padding:12px; }
-    .sm-cleanup-row > summary strong { flex-basis:calc(100% - 30px); }
-    .sm-cleanup-row .sm-category-size { margin-left:20px; }
-    .sm-cleanup-row .sm-expand-hint { margin-left:auto; }
-    .sm-cleanup-body { padding:12px; }
-    .sm-storage-total { flex-wrap:wrap; }
 }

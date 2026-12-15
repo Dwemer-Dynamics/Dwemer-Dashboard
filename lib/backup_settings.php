@@ -1,32 +1,102 @@
 <?php
 
-// Automatic backup preferences belong to CHIM's metadata, even while viewing another mod.
-class DashboardBackupSettings
+// Automatic backup settings are Dashboard-owned JSON. They live beside the automatic archives because
+// the Dashboard deploy mirror and DwemerDistro's fast-forward update both keep data/databasebackups.
+function dashboardBackupSettingsPath(): string
 {
-    private $conn;
-    public function __construct($conn = null)
-    {
-        $this->conn = $conn ?? @pg_connect('host=localhost port=5432 dbname=dwemer user=dwemer password=dwemer connect_timeout=3', PGSQL_CONNECT_FORCE_NEW);
-        if (!$this->conn) throw new RuntimeException('Backup settings are unavailable.');
+    return dirname(__DIR__) . '/data/databasebackups/automatic_backup_settings.json';
+}
+
+function dashboardDefaultBackupSettings(): array
+{
+    return ['enabled' => false, 'keep' => 5, 'last_backup_at' => null];
+}
+
+// Accept only known keys and safe values; anything else falls back to the defaults.
+function dashboardNormalizeBackupSettings(array $values): array
+{
+    $settings = dashboardDefaultBackupSettings();
+    if (is_bool($values['enabled'] ?? null)) $settings['enabled'] = $values['enabled'];
+    $keep = $values['keep'] ?? null;
+    if (is_int($keep) && $keep > 0 && $keep < 100) $settings['keep'] = $keep;
+    $last = $values['last_backup_at'] ?? null;
+    if (is_string($last) && strtotime($last) !== false) $settings['last_backup_at'] = $last;
+    return $settings;
+}
+
+// One-time read of the settings older Dashboards kept in CHIM's chim_meta.settings. Read-only and never fatal:
+// an absent or unreachable CHIM database returns null and the defaults apply.
+function dashboardReadLegacyBackupSettings(): ?array
+{
+    // Read the old database at most once per request; page loads read the settings several times.
+    static $done = false, $values = null;
+    if ($done) return $values;
+    $done = true;
+    if (!function_exists('pg_connect')) return null;
+    $conn = @pg_connect('host=localhost port=5432 dbname=dwemer user=dwemer password=dwemer connect_timeout=3', PGSQL_CONNECT_FORCE_NEW);
+    if (!$conn) return null;
+    try {
+        $exists = @pg_query($conn, "SELECT to_regclass('chim_meta.settings') IS NOT NULL AS present");
+        if (!$exists) return null;
+        $legacy = [];
+        if (pg_fetch_result($exists, 0, 0) === 't') {
+            $rows = @pg_query($conn, "SELECT key, value FROM chim_meta.settings
+                WHERE key IN ('AUTOMATIC_DATABASE_BACKUPS', 'AUTOMATIC_BACKUP_MAX_COUNT', 'AUTOMATIC_BACKUP_LAST_TIMESTAMP')");
+            if (!$rows) return null;
+            foreach (pg_fetch_all($rows) ?: [] as $row) $legacy[$row['key']] = (string)$row['value'];
+        }
+        $values = [];
+        if (isset($legacy['AUTOMATIC_DATABASE_BACKUPS'])) {
+            $values['enabled'] = in_array(strtolower(trim($legacy['AUTOMATIC_DATABASE_BACKUPS'])), ['true', '1', 'yes', 'on'], true);
+        }
+        if (isset($legacy['AUTOMATIC_BACKUP_MAX_COUNT'])) $values['keep'] = (int)$legacy['AUTOMATIC_BACKUP_MAX_COUNT'];
+        if (isset($legacy['AUTOMATIC_BACKUP_LAST_TIMESTAMP'])) $values['last_backup_at'] = trim($legacy['AUTOMATIC_BACKUP_LAST_TIMESTAMP']);
+        return $values;
+    } finally {
+        pg_close($conn);
     }
-    public static function shared(): self
-    {
-        static $settings;
-        return $settings ??= new self();
+}
+
+// Current settings. Page loads never fail here: an unreadable file or database gives the defaults.
+function dashboardBackupSettings(): array
+{
+    $path = dashboardBackupSettingsPath();
+    if (is_file($path)) {
+        $decoded = json_decode((string)@file_get_contents($path, false, null, 0, 65536), true);
+        return dashboardNormalizeBackupSettings(is_array($decoded) ? $decoded : []);
     }
-    public function quote(string $value): string { return pg_escape_literal($this->conn, $value); }
-    public function execQuery(string $sql)
-    {
-        $result = @pg_query($this->conn, $sql);
-        if (!$result) throw new RuntimeException('Could not update backup settings.');
-        return $result;
+    $legacy = dashboardReadLegacyBackupSettings();
+    if ($legacy === null) return dashboardDefaultBackupSettings();
+    $settings = dashboardNormalizeBackupSettings($legacy);
+    try {
+        dashboardWriteBackupSettings($settings);
+    } catch (RuntimeException $e) {
+        error_log('[DashboardBackupSettings] Migrated settings could not be saved (' . $e->getMessage() . ')');
     }
-    public function fetchOne(string $sql) { return pg_fetch_assoc($this->execQuery($sql)); }
-    public function fetchAll(string $sql): array { return pg_fetch_all($this->execQuery($sql)) ?: []; }
-    public function upsertRowOnConflict(string $table, array $row, string $key): void
-    {
-        if ($table !== 'chim_meta.settings' || $key !== 'key') throw new RuntimeException('Invalid backup settings table.');
-        $result = @pg_query_params($this->conn, 'INSERT INTO chim_meta.settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [$row['key'], $row['value']]);
-        if (!$result) throw new RuntimeException('Could not save backup settings.');
+    return $settings;
+}
+
+// Merge changes into the current settings and save them.
+function dashboardSaveBackupSettings(array $changes): array
+{
+    $settings = dashboardNormalizeBackupSettings(array_merge(dashboardBackupSettings(), $changes));
+    dashboardWriteBackupSettings($settings);
+    return $settings;
+}
+
+// Replace the settings file atomically so a reader never sees a partial file.
+function dashboardWriteBackupSettings(array $settings): void
+{
+    $path = dashboardBackupSettingsPath();
+    $directory = dirname($path);
+    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
+        throw new RuntimeException('Could not create the backup folder.');
+    }
+    $temporary = @tempnam($directory, '.settings-');
+    if ($temporary === false) throw new RuntimeException('Could not save backup settings.');
+    $json = json_encode(dashboardNormalizeBackupSettings($settings), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+    if (@file_put_contents($temporary, $json) !== strlen($json) || !@chmod($temporary, 0664) || !@rename($temporary, $path)) {
+        @unlink($temporary);
+        throw new RuntimeException('Could not save backup settings.');
     }
 }

@@ -1,8 +1,9 @@
 <?php
 // Full-cluster recovery into a private PostgreSQL instance. Status reads only recovery files: it never
-// connects to or bootstraps the live database. Mutations use the Playthrough Saves session and CSRF scope.
+// connects to or bootstraps the live database. Mutations use the Database Manager session and CSRF scope.
 require_once dirname(__DIR__) . '/lib/storage_manager_guard.php';
 require_once dirname(__DIR__) . '/lib/storage_tools.php';
+require_once dirname(__DIR__) . '/lib/server_version.php';
 require_once dirname(__DIR__) . '/lib/cluster_recovery.php';
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -32,7 +33,7 @@ try {
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     if ($method === 'POST') {
         $operation = $_POST['operation'] ?? '';
-        sm_guard('shared', 'all');
+        sm_guard();
         // Release the session before launching a long-lived worker so other tabs stay responsive.
         session_write_close();
         if ($operation === 'start') {
@@ -40,7 +41,7 @@ try {
             if (!is_string($source) || !in_array($source, ['automatic', 'manual'], true) || !is_string($filename) || strlen($filename) > 240) {
                 throw new InvalidArgumentException('Choose a full PostgreSQL backup from the list.');
             }
-            $view = cr_start(sm_backup_file('all', $source, $filename), $filename, $source);
+            $view = cr_start(sm_backup_file($source, $filename), $filename, $source);
             $message = 'Recovery started in the background. You can close this page; progress is kept on the server.';
         } elseif (in_array($operation, ['cancel', 'discard'], true)) {
             $id = $_POST['job_id'] ?? '';
