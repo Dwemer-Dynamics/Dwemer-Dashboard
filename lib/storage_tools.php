@@ -141,9 +141,9 @@ function sm_health(): array
         sm_begin_read($conn);
         $result = @pg_query($conn, "SELECT current_setting('server_version') AS version,
                 extract(epoch FROM pg_postmaster_start_time())::bigint AS started,
-                (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend') AS connections,
+                (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()) AS connections,
                 current_setting('max_connections')::int AS max_connections,
-                (SELECT sum(pg_database_size(oid)) FROM pg_database WHERE has_database_privilege(oid, 'CONNECT')) AS total_bytes,
+                (SELECT sum(pg_database_size(oid)) FROM pg_database WHERE NOT datistemplate AND has_database_privilege(oid, 'CONNECT')) AS total_bytes,
                 (SELECT setting FROM pg_settings WHERE name = 'data_directory') AS data_directory");
         if (!$result) throw new RuntimeException('Server health could not be read.');
         $row = pg_fetch_assoc($result);
@@ -220,8 +220,17 @@ function sm_database_tables(string $database): array
 }
 
 // Client sessions on the server, excluding this request. Bounded to 101 rows so callers can tell when more exist.
+// Query text is shown without its string and dollar-quoted literals or password= values, so passwords,
+// API keys and tokens in SQL never reach the browser.
 function sm_activity(): array
 {
+    $redact = static function (?string $query): string {
+        // Dollar-quoted bodies first match their own closing tag; an unterminated literal runs to the end.
+        $query = (string)preg_replace_callback('/(\$(?:[A-Za-z_]\w*)?\$).*?(?:\1|\z)|\'(?:[^\'\\\\]|\'\'|\\\\.)*(?:\'|\z)/s',
+            static fn(array $match): string => $match[0][0] === '$' ? '$$…$$' : "'…'", (string)$query);
+        $query = (string)preg_replace('/\b(password|passwd|pwd)\s*=\s*[^\s\'";]+/i', '$1=…', $query);
+        return mb_substr($query, 0, 300);
+    };
     $conn = sm_cluster_connect();
     try {
         sm_begin_read($conn);
@@ -229,16 +238,16 @@ function sm_activity(): array
                 coalesce(host(client_addr), 'local') AS client, state,
                 extract(epoch FROM now() - state_change)::bigint AS state_seconds,
                 extract(epoch FROM now() - query_start)::bigint AS query_seconds,
-                left(query, 300) AS query
+                left(query, 2000) AS query
             FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
             ORDER BY state = 'idle', query_start NULLS LAST LIMIT 101");
         if (!$result) throw new RuntimeException('Server activity could not be read.');
-        $sessions = array_map(static function (array $row): array {
+        $sessions = array_map(static function (array $row) use ($redact): array {
             $stateSeconds = $row['state_seconds'] === null ? null : (int)$row['state_seconds'];
             return ['pid' => (int)$row['pid'], 'database' => $row['database'], 'user' => $row['user'],
                 'application' => $row['application'], 'client' => $row['client'], 'state' => $row['state'],
                 'state_seconds' => $stateSeconds, 'query_seconds' => $row['query_seconds'] === null ? null : (int)$row['query_seconds'],
-                'query' => $row['query'],
+                'query' => $redact($row['query']),
                 'long_running' => $row['state'] === 'active' && $stateSeconds > 60,
                 'idle_in_transaction' => str_starts_with((string)$row['state'], 'idle in transaction') && $stateSeconds > 60];
         }, pg_fetch_all($result) ?: []);
@@ -250,11 +259,27 @@ function sm_activity(): array
 }
 
 // Write a custom-format pg_dump of one validated database. The file only appears once the dump succeeds.
+// The target folder must have the database size plus 1 GB free. A table another session holds fails the
+// dump after --lock-wait-timeout. pg_dump turns statement_timeout off in its own session, so PGOPTIONS
+// cannot bound it; the lock wait is the part that can hang behind a game or mod server.
 function sm_dump_database(string $database, string $path, string &$error = ''): bool
 {
     $error = '';
-    $temporary = @tempnam(dirname($path), '.dump-');
+    $temporary = false;
     try {
+        $conn = sm_cluster_connect();
+        try {
+            $size = @pg_query_params($conn, 'SELECT pg_database_size($1)', [$database]);
+            if (!$size) throw new RuntimeException('The database size could not be read.');
+            $bytes = (int)pg_fetch_result($size, 0, 0);
+        } finally {
+            pg_close($conn);
+        }
+        $free = @disk_free_space(dirname($path));
+        if ($free === false || $free < $bytes + 1024 ** 3) {
+            throw new RuntimeException('Not enough free disk space for the backup. It needs the database size plus 1 GB.');
+        }
+        $temporary = @tempnam(dirname($path), '.dump-');
         if ($temporary === false) throw new RuntimeException('Could not prepare the backup file.');
         @chmod($temporary, 0600);
         set_time_limit(0);
@@ -264,13 +289,17 @@ function sm_dump_database(string $database, string $path, string &$error = ''): 
         $environment['PGCONNECT_TIMEOUT'] = '5';
         $environment['PGDATABASE'] = $database;
         $process = @proc_open(['pg_dump', '--host', 'localhost', '--port', '5432', '--username', 'dwemer', '--no-password',
-                '--format=custom', '--file', $temporary],
+                '--format=custom', '--lock-wait-timeout=30s', '--file', $temporary],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']], $pipes, null, $environment);
         if (!is_resource($process)) throw new RuntimeException('Could not start pg_dump.');
         $stderr = (string)stream_get_contents($pipes[2]);
         fclose($pipes[2]);
         if (proc_close($process) !== 0) {
             error_log('[StorageTools] pg_dump failed: ' . trim($stderr));
+            if (preg_match('/lock timeout|statement timeout|could not obtain lock/i', $stderr)) {
+                throw new RuntimeException('A table in ' . $database . ' was in use by a game or mod server for over 30 seconds, so the backup stopped.'
+                    . ' Close your games and stop the mod servers, then try again. No partial backup was saved.');
+            }
             throw new RuntimeException('The database backup failed. No partial backup was saved.');
         }
         clearstatcache(true, $temporary);

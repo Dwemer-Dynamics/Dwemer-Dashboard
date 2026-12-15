@@ -790,6 +790,14 @@ textarea {
     .sm-table th,.sm-table td {
         padding: 11px;
     }
+    /* Row actions wrap instead of pushing the table wider than the page. */
+    .sm-table td:last-child {
+        white-space: normal;
+    }
+    .sm-table .sm-actions {
+        flex-wrap: wrap;
+        min-width: 170px;
+    }
 }
 
 @media(max-width:580px) {

@@ -452,7 +452,7 @@
         box.append(note('Maintenance can reclaim unused disk space. It does not choose or delete old events. Each mod server’s Control Panel has its own database repairs and version tools.'),el('br'),actions);
         const activity=panel(), head=el('div',null,'sm-panel-title'), host=el('div');
         head.append(el('h3','Server activity'),button('Refresh activity',()=>loadActivity(host)));
-        activity.append(head,note('Client sessions connected to PostgreSQL. Highlighted rows have run, or stayed idle inside a transaction, for over a minute.'),host);
+        activity.append(head,note('Client sessions connected to PostgreSQL. Quoted values and passwords in queries are hidden. Highlighted rows have run, or stayed idle inside a transaction, for over a minute.'),host);
         content.append(box,activity);
         await loadActivity(host);
     }
