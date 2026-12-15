@@ -38,3 +38,15 @@ with CSS and inline SVG only and adds no image files.
 | File | Source |
 | --- | --- |
 | `ploofy-logo.png` | Ploofy.ai logo, cropped from https://ploofy.ai/assets/seo/v20261101/logo-800.png |
+
+## API key provider logos (`api-keys/`)
+
+Byte-identical copies of the DwemerDistro launcher's API Keys page logos
+(`src/DwemerDistro.Launcher.Wpf/Assets/`, launcher commit `00d9753`), renamed to
+the shared-key provider id. Each logo belongs to its service and is shown only
+to identify that service next to its key.
+
+| File | Launcher asset |
+| --- | --- |
+| `<provider>.png` | `apikey-<provider>.png`, with `_` written as `-` (for example `nano_gpt.png` from `apikey-nano-gpt.png`) |
+| `ploofy.png` | `ploofy-icon.png` |
