@@ -281,7 +281,7 @@ if ($dialecticRoot !== '') {
 
 require_once(__DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'automatic_backup.php');
 if (function_exists('deferredDashboardAutomaticBackupInit')) {
-    deferredDashboardAutomaticBackupInit();
+    deferredDashboardAutomaticBackupInit(true);
 }
 
 // Reign applies migrations before accepting requests; inspect its managed runtime, never launch a second server.

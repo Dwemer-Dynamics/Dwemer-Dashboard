@@ -86,7 +86,9 @@ try {
         $pid = filter_var($input['pid'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($pid === false) throw new InvalidArgumentException('Choose a session from the activity list.');
         $terminate = $operation === 'terminate_backend';
-        $signalled = sm_signal_backend($pid, $terminate);
+        $backendStart = $scalar('backend_start', 64);
+        if (strtotime($backendStart) === false) throw new InvalidArgumentException('Choose a session from the activity list.');
+        $signalled = sm_signal_backend($pid, $backendStart, $terminate);
         sm_action_finish($signalled, $signalled ? ($terminate ? 'Session ' . $pid . ' was ended.' : 'Cancel was sent to session ' . $pid . '.')
             : 'Session ' . $pid . ' could not be signalled. It may have just finished.');
     }
@@ -107,16 +109,20 @@ try {
     if (in_array($operation, ['verify_backup','pin_backup'], true)) {
         if ($scalar('source') !== 'automatic') throw new InvalidArgumentException('Only automatic and pre-delete backups can be verified or pinned.');
         $filename = $scalar('filename');
-        $path = sm_backup_file('automatic', $filename, $operation === 'verify_backup');
+        $path = sm_backup_file('automatic', $filename, true);
         session_write_close();
         $verification = $operation === 'verify_backup' ? dashboardVerifyBackupFile($path) : null;
         $pinned = $scalar('pinned') === '1';
         try {
             if ($verification !== null) dashboardRecordBackupVerification($filename, $verification);
-            else {
-                $pins = array_values(array_diff(dashboardBackupSettings()['pinned'], [$filename]));
-                dashboardSaveBackupSettings(['pinned' => $pinned ? [...$pins, $filename] : $pins]);
-            }
+            else dashboardUpdateBackupSettings(static function (array $settings) use ($filename, $pinned): array {
+                $settings['pinned'] = array_values(array_diff($settings['pinned'], [$filename]));
+                if ($pinned && count($settings['pinned']) >= DASHBOARD_MAX_PINNED_BACKUPS) {
+                    throw new InvalidArgumentException('You can pin up to ' . DASHBOARD_MAX_PINNED_BACKUPS . ' backups. Unpin one first. Nothing was changed.');
+                }
+                if ($pinned) $settings['pinned'][] = $filename;
+                return $settings;
+            });
         } catch (RuntimeException $e) {
             throw new StorageBackupException('The backup record could not be saved. Check that the Dashboard data folder is writable.');
         }

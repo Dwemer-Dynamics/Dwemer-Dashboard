@@ -35,16 +35,44 @@ function sm_backup_directory(string $source): string
     };
 }
 
-// Databases Database Manager never deletes: PostgreSQL's own databases and every Dwemer mod database.
+// PostgreSQL's own databases, every Dwemer product database and the shared API key database.
 const SM_PROTECTED_DATABASES = ['postgres', 'template0', 'template1', 'dwemer', 'stobe', 'dialectic', 'lorkhan', 'reign',
-    'almsivi', 'synth', 'mirthwood_echoes', 'chim_controller'];
+    'almsivi', 'synth', 'synth_unstable', 'mirthwood_echoes', 'chim_controller', 'soulkiller', 'yeoman', 'dwemerdistro_keys'];
 
-function sm_database_protected(string $database): bool
+// The single protection check for Delete and for Duplicate's new name. A database is protected when it is in
+// SM_PROTECTED_DATABASES, starts with custom_ (custom mods), or is named by the distro product list or the
+// custom-mod registry. If either registry cannot be read, only Duplicate copies (copy_ or _copy_) and dd_ test
+// databases may be deleted. Returns the reason a name is protected (null when it is not) and whether the
+// registries were unreadable.
+function sm_database_protection(string $database): array
 {
-    return in_array(strtolower($database), SM_PROTECTED_DATABASES, true);
+    static $registered = null;
+    if ($registered === null) {
+        $products = json_decode((string)@file_get_contents('/usr/local/lib/dwemerdistro/products.json'), true);
+        $entries = is_array($products['products'] ?? null) ? $products['products'] : null;
+        // No registry folder means no custom mods were ever installed; an unreadable one fails safe.
+        $registry = '/var/lib/dwemerdistro-custom-mods/registry';
+        $files = !file_exists($registry) ? [] : (is_readable($registry) ? glob($registry . '/*.json') : false);
+        foreach ($entries === null || $files === false ? [] : $files as $file) {
+            $entry = json_decode((string)@file_get_contents($file), true);
+            if (!is_array($entry)) { $files = false; break; }
+            $entries[] = $entry;
+        }
+        $registered = $entries === null || $files === false ? false
+            : array_map('strtolower', array_filter(array_column($entries, 'database'), 'is_string'));
+    }
+    $name = strtolower($database);
+    if (in_array($name, SM_PROTECTED_DATABASES, true) || str_starts_with($name, 'custom_')
+        || ($registered !== false && in_array($name, $registered, true))) {
+        return ['reason' => 'is a Distro, mod or system database', 'fail_safe' => $registered === false];
+    }
+    if ($registered === false && !str_starts_with($name, 'dd_') && !str_starts_with($name, 'copy_') && !str_contains($name, '_copy_')) {
+        return ['reason' => 'cannot be checked against the Distro product and custom-mod lists', 'fail_safe' => true];
+    }
+    return ['reason' => null, 'fail_safe' => $registered === false];
 }
 
-// Pre-delete pg_dump archives live in the automatic folder. Only download, delete and verify accept them;
+// Pre-delete pg_dump archives live in the automatic folder. Only download, delete, verify and pin accept them;
 // restore and recovery stay SQL-only.
 function sm_backup_file(string $source, string $name, bool $allowDump = false): string
 {
@@ -73,11 +101,13 @@ function sm_backup_list(int $offset, string $search, array $settings): array
                 || ($source === 'automatic' && !$dump && !str_starts_with($name, 'auto_backup_'))
                 || ($search !== '' && stripos($name, $search) === false)) continue;
             $scope = $dump ? ['scope_short_label' => 'One database (pre-delete, pg_restore)', 'cluster' => false] : sm_backup_scope('', $name);
+            // A backup that failed verification offers no restore or recovery.
+            $usable = ($settings['verified'][$name]['ok'] ?? true) === true;
             $files[] = ['filename' => $name, 'source' => $source, 'size' => $entry->getSize(), 'modified' => $entry->getMTime(),
                 'scope' => $scope['scope_short_label'],
-                'can_restore' => !$dump && empty($scope['cluster']), 'can_recover' => !empty($scope['cluster']),
+                'can_restore' => $usable && !$dump && empty($scope['cluster']), 'can_recover' => $usable && !empty($scope['cluster']),
                 'can_download' => $source === 'automatic', 'can_delete' => $source === 'automatic',
-                'can_verify' => $source === 'automatic', 'can_pin' => $source === 'automatic' && !$dump,
+                'can_verify' => $source === 'automatic', 'can_pin' => $source === 'automatic',
                 'pinned' => in_array($name, $settings['pinned'], true), 'verification' => $settings['verified'][$name] ?? null];
         }
     }
@@ -157,20 +187,6 @@ function sm_disk_space(string $path): ?array
     return $free === false || $total === false ? null : ['free' => (int)$free, 'total' => (int)$total];
 }
 
-function sm_backup_disk_path(): string
-{
-    $directory = sm_backup_directory('automatic');
-    return is_dir($directory) ? $directory : dirname(__DIR__);
-}
-
-// The PostgreSQL data folder's filesystem, or the Dashboard folder's when PHP cannot read the data folder.
-function sm_data_disk(string $dataDirectory): array
-{
-    $space = sm_disk_space($dataDirectory);
-    return $space !== null ? ['space' => $space, 'label' => 'PostgreSQL data folder']
-        : ['space' => sm_disk_space(sm_backup_disk_path()), 'label' => 'Dashboard folder drive (data folder not readable)'];
-}
-
 // Read-only server health for the Overview strip. Disk figures come from the paths PHP can see.
 function sm_health(): array
 {
@@ -190,8 +206,13 @@ function sm_health(): array
         pg_close($conn);
     }
     $backupDirectory = sm_backup_directory('automatic');
-    ['space' => $dataDisk, 'label' => $dataDiskLabel] = sm_data_disk((string)($row['data_directory'] ?? ''));
-    $backupDisk = sm_disk_space(sm_backup_disk_path());
+    $dataDisk = sm_disk_space((string)($row['data_directory'] ?? ''));
+    $dataDiskLabel = 'PostgreSQL data folder';
+    if ($dataDisk === null) {
+        $dataDisk = sm_disk_space(is_dir($backupDirectory) ? $backupDirectory : dirname(__DIR__));
+        $dataDiskLabel = 'Dashboard folder drive (data folder not readable)';
+    }
+    $backupDisk = sm_disk_space(is_dir($backupDirectory) ? $backupDirectory : dirname(__DIR__));
     $folderBytes = 0;
     foreach (is_dir($backupDirectory) ? new DirectoryIterator($backupDirectory) : [] as $entry) {
         if ($entry->isFile() && !$entry->isLink()) $folderBytes += $entry->getSize();
@@ -262,7 +283,7 @@ function sm_activity(): array
     $conn = sm_cluster_connect();
     try {
         sm_begin_read($conn);
-        $result = @pg_query($conn, "SELECT pid, datname AS database, usename AS user, application_name AS application,
+        $result = @pg_query($conn, "SELECT pid, backend_start::text AS backend_start, datname AS database, usename AS user, application_name AS application,
                 coalesce(host(client_addr), 'local') AS client, state,
                 extract(epoch FROM now() - state_change)::bigint AS state_seconds,
                 extract(epoch FROM now() - query_start)::bigint AS query_seconds,
@@ -272,7 +293,7 @@ function sm_activity(): array
         if (!$result) throw new RuntimeException('Server activity could not be read.');
         $sessions = array_map(static function (array $row) use ($redact): array {
             $stateSeconds = $row['state_seconds'] === null ? null : (int)$row['state_seconds'];
-            return ['pid' => (int)$row['pid'], 'database' => $row['database'], 'user' => $row['user'],
+            return ['pid' => (int)$row['pid'], 'backend_start' => $row['backend_start'], 'database' => $row['database'], 'user' => $row['user'],
                 'application' => $row['application'], 'client' => $row['client'], 'state' => $row['state'],
                 'state_seconds' => $stateSeconds, 'query_seconds' => $row['query_seconds'] === null ? null : (int)$row['query_seconds'],
                 'query' => $redact($row['query']),
@@ -286,18 +307,18 @@ function sm_activity(): array
     }
 }
 
-// Cancel a query or end a session. Only a client backend that is not this request may be signalled;
-// autovacuum, replication and background workers are refused.
-function sm_signal_backend(int $pid, bool $terminate): bool
+// Cancel a query or end a session in one statement. The pid and backend_start shown in the activity list must
+// both still match, so a reused pid is never signalled. Only a client backend that is not this request
+// qualifies; autovacuum, replication and background workers never match.
+function sm_signal_backend(int $pid, string $backendStart, bool $terminate): bool
 {
     $conn = sm_cluster_connect();
     try {
-        $result = @pg_query_params($conn, "SELECT backend_type FROM pg_stat_activity WHERE pid = $1 AND pid <> pg_backend_pid()", [$pid]);
-        if (!$result) throw new RuntimeException('Server activity could not be read.');
-        if (pg_num_rows($result) !== 1) throw new InvalidArgumentException('That session has already ended. Refresh the activity list.');
-        if (pg_fetch_result($result, 0, 0) !== 'client backend') throw new InvalidArgumentException('Only client sessions can be stopped here.');
-        $signal = @pg_query_params($conn, $terminate ? 'SELECT pg_terminate_backend($1)' : 'SELECT pg_cancel_backend($1)', [$pid]);
+        $signal = @pg_query_params($conn, 'SELECT ' . ($terminate ? 'pg_terminate_backend(pid)' : 'pg_cancel_backend(pid)')
+            . " FROM pg_stat_activity WHERE pid = $1 AND backend_start = $2::timestamptz
+                AND backend_type = 'client backend' AND pid <> pg_backend_pid()", [$pid, $backendStart]);
         if (!$signal) throw new RuntimeException('The session could not be signalled.');
+        if (pg_num_rows($signal) !== 1) throw new InvalidArgumentException('That session already ended. Refresh the activity list.');
         return pg_fetch_result($signal, 0, 0) === 't';
     } finally {
         pg_close($conn);
@@ -316,47 +337,76 @@ function sm_database_state($conn, string $database): array
     return ['bytes' => (int)$row['bytes'], 'connections' => (int)$row['connections'], 'data_directory' => (string)$row['data_directory']];
 }
 
-// Back up one unprotected, idle database to the automatic folder, verify the archive, then drop it.
-// DROP runs without FORCE, so a session that connects in the meantime makes it fail safely.
+// Delete one unprotected database. Renaming it first fails while anyone is connected and stops new
+// connections under the old name, so nothing can write to it during the backup. The renamed database is
+// dumped, the archive is checked with pg_restore --list, and only then dropped. Any failure after the
+// rename renames it back.
 function sm_delete_database(string $database): array
 {
-    if (sm_database_protected($database)) throw new InvalidArgumentException($database . ' is protected and cannot be deleted here.');
+    $reason = sm_database_protection($database)['reason'];
+    if ($reason !== null) throw new InvalidArgumentException($database . ' ' . $reason . ', so it cannot be deleted here.');
+    $directory = sm_backup_directory('automatic');
+    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) throw new StorageBackupException('Could not create the backup folder. Nothing was deleted.');
+    $filename = 'predelete_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $database) . '_' . date('Y-m-d_H-i-s') . '.dump';
+    $parked = substr($database, 0, 42) . '__deleting_' . time();
     $conn = sm_cluster_connect();
     try {
-        $state = sm_database_state($conn, $database);
-        if ($state['connections'] > 0) throw new InvalidArgumentException($database . ' is in use. Stop the server or game that uses it, then try again. Nothing was deleted.');
-        $free = sm_disk_space(sm_backup_disk_path());
-        if ($free === null || $free['free'] < $state['bytes'] + 1024 ** 3) {
-            throw new InvalidArgumentException('Not enough free space for the pre-delete backup. It needs the database size plus 1 GB. Nothing was deleted.');
+        if (!@pg_query($conn, 'ALTER DATABASE ' . pg_escape_identifier($conn, $database) . ' RENAME TO ' . pg_escape_identifier($conn, $parked))) {
+            $renameError = pg_last_error($conn);
+            error_log('[StorageTools] Rename before delete failed: ' . $renameError);
+            if (str_contains($renameError, 'being accessed by other users')) {
+                throw new InvalidArgumentException($database . ' is in use by a server, game or tool. Close it, then try again. Nothing was deleted.');
+            }
+            throw new StorageBackupException($database . ' could not be prepared for deletion. Nothing was deleted.');
         }
-        $directory = sm_backup_directory('automatic');
-        if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) throw new StorageBackupException('Could not create the backup folder. Nothing was deleted.');
-        $filename = 'predelete_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $database) . '_' . date('Y-m-d_H-i-s') . '.dump';
-        $error = '';
-        if (!sm_dump_database($database, $directory . '/' . $filename, $error)) throw new StorageBackupException($error . ' Nothing was deleted.');
-        $verification = dashboardVerifyBackupFile($directory . '/' . $filename);
-        dashboardRecordBackupVerification($filename, $verification);
-        if (!$verification['ok']) throw new StorageBackupException('The pre-delete backup could not be verified, so nothing was deleted. ' . $verification['detail']);
-        if (!@pg_query($conn, 'DROP DATABASE ' . pg_escape_identifier($conn, $database))) {
-            error_log('[StorageTools] DROP DATABASE failed: ' . pg_last_error($conn));
-            throw new StorageBackupException($database . ' could not be deleted. It may have been opened by a server or game. The pre-delete backup ' . $filename . ' was kept.');
+        // Renames the database back unless it was dropped; also runs at shutdown if the request dies mid-way.
+        $settled = false;
+        $renameBack = static function () use (&$settled, $database, $parked): ?string {
+            if ($settled) return null;
+            $settled = true;
+            $back = sm_cluster_connect();
+            try {
+                if (@pg_query($back, 'ALTER DATABASE ' . pg_escape_identifier($back, $parked) . ' RENAME TO ' . pg_escape_identifier($back, $database))) return null;
+                error_log('[StorageTools] Rename back failed: ' . pg_last_error($back));
+                return ' It could not be renamed back and is now named ' . $parked . '. Close whatever is using it, then rename it in pgAdmin.';
+            } finally {
+                pg_close($back);
+            }
+        };
+        register_shutdown_function($renameBack);
+        ignore_user_abort(true);
+        try {
+            $error = '';
+            if (!sm_dump_database($parked, $directory . '/' . $filename, $error)) throw new StorageBackupException($error . ' Nothing was deleted.');
+            $verification = dashboardVerifyBackupFile($directory . '/' . $filename);
+            dashboardRecordBackupVerification($filename, $verification);
+            if (!$verification['ok']) throw new StorageBackupException('The pre-delete backup could not be verified, so nothing was deleted. ' . $verification['detail']);
+            if (!@pg_query($conn, 'DROP DATABASE ' . pg_escape_identifier($conn, $parked))) {
+                error_log('[StorageTools] DROP DATABASE failed: ' . pg_last_error($conn));
+                throw new StorageBackupException($database . ' could not be deleted. It may have been opened by a server or game. The pre-delete backup ' . $filename . ' was kept.');
+            }
+            $settled = true;
+        } catch (Throwable $e) {
+            $problem = $renameBack();
+            if ($problem === null) throw $e;
+            throw new StorageBackupException($e->getMessage() . $problem);
         }
-        return ['backup' => $filename, 'bytes' => $state['bytes']];
+        return ['backup' => $filename];
     } finally {
         pg_close($conn);
     }
 }
 
-// Copy an idle database into a new one with CREATE DATABASE ... TEMPLATE. The name is checked before use.
+// Copy an idle database into a new one with CREATE DATABASE ... TEMPLATE. The new name must be valid,
+// unused and not protected, so a copy never takes a Distro, mod or custom_ name.
 function sm_duplicate_database(string $source, string $target): string
 {
-    if ($target === '') {
-        $suffix = '_copy_' . date('Ymd_Hi');
-        $target = substr(strtolower(preg_replace('/[^A-Za-z0-9_]/', '_', $source)), 0, 63 - strlen($suffix)) . $suffix;
-    }
+    if ($target === '') $target = 'copy_' . substr(strtolower(preg_replace('/[^A-Za-z0-9_]/', '_', $source)), 0, 42) . '_' . date('Ymd_His');
     if (!preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $target)) {
         throw new InvalidArgumentException('Use a new name of up to 63 lowercase letters, digits and underscores, not starting with a digit.');
     }
+    $reason = sm_database_protection($target)['reason'];
+    if ($reason !== null) throw new InvalidArgumentException($target . ' ' . $reason . ', so it cannot be used for a copy. Choose another name.');
     $conn = sm_cluster_connect();
     try {
         $exists = @pg_query_params($conn, 'SELECT 1 FROM pg_database WHERE datname = $1', [$target]);
@@ -364,8 +414,11 @@ function sm_duplicate_database(string $source, string $target): string
         if (pg_num_rows($exists) > 0) throw new InvalidArgumentException('A database named ' . $target . ' already exists. Choose another name.');
         $state = sm_database_state($conn, $source);
         if ($state['connections'] > 0) throw new InvalidArgumentException($source . ' is in use. Stop the server or game that uses it, then try again. Nothing was copied.');
-        $free = sm_data_disk($state['data_directory'])['space'];
-        if ($free === null || $free['free'] < $state['bytes'] + 1024 ** 3) {
+        $free = sm_disk_space($state['data_directory']);
+        if ($free === null) {
+            throw new InvalidArgumentException('Free space on the PostgreSQL data folder cannot be checked from the Dashboard, so the copy was not started.');
+        }
+        if ($free['free'] < $state['bytes'] + 1024 ** 3) {
             throw new InvalidArgumentException('Not enough free disk space. A copy needs the database size plus 1 GB. Nothing was copied.');
         }
         if (!@pg_query($conn, 'CREATE DATABASE ' . pg_escape_identifier($conn, $target) . ' TEMPLATE ' . pg_escape_identifier($conn, $source))) {

@@ -19,8 +19,8 @@ try {
         // Home page storage strip: database names and sizes only.
         $databases = sm_database_sizes();
         $truncated = count($databases) > 50;
-        $databases = array_map(static fn(array $database): array => $database + ['protected' => sm_database_protected($database['name'])], array_slice($databases, 0, 50));
-        $data = ['databases' => $databases, 'truncated' => $truncated, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
+        $databases = array_map(static fn(array $database): array => $database + ['protected' => sm_database_protection($database['name'])['reason'] !== null], array_slice($databases, 0, 50));
+        $data = ['delete_fail_safe' => sm_database_protection('')['fail_safe'], 'databases' => $databases, 'truncated' => $truncated, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
     } elseif ($view === 'health') {
         require_once dirname(__DIR__) . '/lib/automatic_backup.php';
         $data = ['health' => sm_health()];

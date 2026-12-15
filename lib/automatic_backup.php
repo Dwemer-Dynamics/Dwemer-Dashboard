@@ -64,11 +64,15 @@ class DashboardAutomaticBackup {
                 $fileSize = filesize($filepath);
                 dashboardAutomaticBackupLogInfo("Automatic database backup created successfully: " . $filename . " (Size: " . self::formatFileSize($fileSize) . ")");
                 $verification = dashboardVerifyBackupFile($filepath);
-                if (!$verification['ok']) dashboardAutomaticBackupLogWarn("Automatic backup verification failed: " . $filename . " - " . $verification['detail']);
                 try {
                     dashboardRecordBackupVerification($filename, $verification);
                 } catch (RuntimeException $e) {
                     dashboardAutomaticBackupLogWarn("Could not record backup verification: " . $e->getMessage());
+                }
+                // A backup that failed verification never triggers retention, so older good backups stay.
+                if (!$verification['ok']) {
+                    dashboardAutomaticBackupLogWarn("Automatic backup verification failed: " . $filename . " - " . $verification['detail']);
+                    return false;
                 }
                 $this->cleanupOldBackups();
                 return true;
@@ -110,15 +114,19 @@ class DashboardAutomaticBackup {
         return $backups;
     }
 
-    // Pinned backups never count toward the keep limit and are never removed. Unpinned backups beyond
-    // the keep limit, or older than the age limit when one is set, are deleted, newest kept first.
+    // Pinned backups and backups that failed verification never count toward the keep limit. Pinned
+    // backups are never removed. Of the failed ones only the newest is kept, for diagnosis. Other backups
+    // beyond the keep limit, or older than the age limit when one is set, are deleted, newest kept first.
     private function cleanupOldBackups() {
         $settings = dashboardBackupSettings();
         $this->maxBackups = $settings['keep'];
-        $backups = array_values(array_filter($this->getBackups(), static fn(array $backup): bool => !in_array($backup['filename'], $settings['pinned'], true)));
+        $unpinned = array_filter($this->getBackups(), static fn(array $backup): bool => !in_array($backup['filename'], $settings['pinned'], true));
+        $failed = static fn(array $backup): bool => ($settings['verified'][$backup['filename']]['ok'] ?? true) === false;
+        $backups = array_values(array_filter($unpinned, static fn(array $backup): bool => !$failed($backup)));
         $oldest = $settings['max_age_days'] > 0 ? time() - $settings['max_age_days'] * 86400 : null;
+        foreach (array_slice(array_values(array_filter($unpinned, $failed)), 1) as $backup) $backups[] = $backup + ['failed' => true];
         foreach ($backups as $index => $backup) {
-            if ($index < $this->maxBackups && ($oldest === null || $backup['date'] >= $oldest || $index === 0)) continue;
+            if (empty($backup['failed']) && $index < $this->maxBackups && ($oldest === null || $backup['date'] >= $oldest || $index === 0)) continue;
             if (unlink($backup['filepath'])) {
                 dashboardAutomaticBackupLogInfo("Deleted old automatic backup: " . $backup['filename']);
                 try {
@@ -160,23 +168,27 @@ class DashboardAutomaticBackup {
         return false;
     }
 
-    public function shouldCreateBackup() {
-        // The chosen interval is a minimum gap; even "every Dashboard open" waits 10 minutes between backups.
-        $cooldownSeconds = max(600, dashboardBackupSettings()['interval_hours'] * 3600);
+    // Any backup attempt waits 10 minutes after the last one. Only the Dashboard home page trigger also
+    // waits the chosen interval, counted from the newest backup that did not fail verification; the backup
+    // taken before a restore or Compact keeps the 10-minute gap only.
+    public function shouldCreateBackup(bool $useInterval = false) {
+        $settings = dashboardBackupSettings();
+        $cooldownSeconds = 600;
+        $intervalSeconds = $useInterval ? max(600, $settings['interval_hours'] * 3600) : 600;
 
         try {
             $backups = $this->getBackups();
-            if (!empty($backups)) {
-                $latest = $backups[0];
-                if (isset($latest['date']) && (time() - (int)$latest['date'] < $cooldownSeconds)) {
-                    dashboardAutomaticBackupLogInfo("Skipping automatic backup: recent backup exists within cooldown window");
-                    return false;
-                }
+            $latest = $backups[0] ?? null;
+            $latestGood = array_values(array_filter($backups, static fn(array $backup): bool => ($settings['verified'][$backup['filename']]['ok'] ?? true) !== false))[0] ?? null;
+            if (($latest !== null && time() - (int)$latest['date'] < $cooldownSeconds)
+                || ($latestGood !== null && time() - (int)$latestGood['date'] < $intervalSeconds)) {
+                dashboardAutomaticBackupLogInfo("Skipping automatic backup: recent backup exists within cooldown window");
+                return false;
             }
 
-            $lastBackupAt = dashboardBackupSettings()['last_backup_at'];
+            $lastBackupAt = $settings['last_backup_at'];
             $last = $lastBackupAt === null ? false : strtotime($lastBackupAt);
-            if ($last !== false && (time() - $last) < $cooldownSeconds) {
+            if ($last !== false && (time() - $last) < $intervalSeconds) {
                 dashboardAutomaticBackupLogInfo("Skipping automatic backup: last backup timestamp within cooldown window");
                 return false;
             }
@@ -200,7 +212,7 @@ class DashboardAutomaticBackup {
     }
 }
 
-function initializeDashboardAutomaticBackup() {
+function initializeDashboardAutomaticBackup(bool $useInterval = false) {
     try {
         $backup = new DashboardAutomaticBackup();
         dashboardAutomaticBackupLogInfo("Automatic backup system initialized");
@@ -210,7 +222,7 @@ function initializeDashboardAutomaticBackup() {
             return;
         }
 
-        if ($backup->shouldCreateBackup()) {
+        if ($backup->shouldCreateBackup($useInterval)) {
             dashboardAutomaticBackupLogInfo("Server restart backup: creating backup");
             $result = $backup->createBackup();
             if ($result) {
@@ -227,11 +239,12 @@ function initializeDashboardAutomaticBackup() {
     }
 }
 
-function deferredDashboardAutomaticBackupInit() {
+// $useInterval is true only for the Dashboard home page trigger.
+function deferredDashboardAutomaticBackupInit(bool $useInterval = false) {
     static $hasRun = false;
     if ($hasRun) {
         return;
     }
     $hasRun = true;
-    initializeDashboardAutomaticBackup();
+    initializeDashboardAutomaticBackup($useInterval);
 }

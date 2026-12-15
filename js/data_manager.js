@@ -244,19 +244,21 @@
         return actions;
     }
     function duplicateDatabase(name) {
-        const copy = field('New database name','new_name','text','','Leave blank for ' + name + '_copy_<date>_<time>. Lowercase letters, digits and underscores only.');
+        const copy = field('New database name','new_name','text','','Leave blank for copy_' + name + '_<date>_<time>. Lowercase letters, digits and underscores only; not a Distro or mod name, and not starting with custom_.');
         copy.input.maxLength = 63; copy.input.pattern = '[a-z_][a-z0-9_]{0,62}'; copy.input.autocomplete = 'off';
         openDialog('Duplicate ' + name,[note('Create a new database as an exact copy of ' + name + '. The copy needs ' + name + ' to have no open sessions and the database size plus 1 GB of free disk.','sm-muted'),
-            closeGamesBanner(),copy.wrap],[button('Duplicate',() => { if (copy.input.reportValidity()) perform(() => action('duplicate_database',{database:name,new_name:copy.input.value.trim()})); },'sm-primary')]);
+            note('While it copies, nothing can connect to ' + name + '. Close the games first.','sm-warning'),copy.wrap],[button('Duplicate',() => { if (copy.input.reportValidity()) perform(() => action('duplicate_database',{database:name,new_name:copy.input.value.trim()})); },'sm-primary')]);
     }
     function deleteDatabase(item) {
         const confirmName = field('Type ' + item.name + ' to confirm','confirm_name','text','');
         confirmName.input.autocomplete = 'off'; confirmName.input.spellcheck = false;
         const remove = button('Delete database',() => perform(() => action('delete_database',{database:item.name,confirm_name:confirmName.input.value})),'sm-danger');
+        const why = note('Delete database stays disabled until the name above matches exactly.','sm-help');
+        why.id = 'sm-delete-database-why'; remove.setAttribute('aria-describedby',why.id);
         remove.disabled = true;
         confirmName.input.addEventListener('input',() => { remove.disabled = confirmName.input.value !== item.name; });
         openDialog('Delete ' + item.name,[note('Permanently delete ' + item.name + ' (' + bytes(item.bytes) + '). A pg_dump backup is saved to the backup list first; if it fails or cannot be verified, nothing is deleted.','sm-muted'),
-            note('Deletion is refused while any server or game is connected to this database. Restore the backup with pg_restore if you need it again.','sm-warning'),confirmName.wrap],[remove]);
+            note('Deletion is refused while any server or game is connected to this database. Restore the backup with pg_restore if you need it again.','sm-warning'),confirmName.wrap,why],[remove]);
     }
     // Every database in the cluster with its size, plus read-only server health.
     async function overview(ticket) {
@@ -274,6 +276,7 @@
         }
         content.append(summary);
         content.append(closeGamesBanner());
+        if (data.delete_fail_safe) content.append(note('The Distro product and custom-mod lists could not be read, so only Duplicate copies and dd_ test databases can be deleted.','sm-help'));
         if (data.truncated) content.append(note('Showing the 50 largest databases.'));
         if (data.databases.length) {
             // List every returned database; the shared table height cap would hide most of them.
@@ -426,7 +429,7 @@
         const interval=el('div',null,'sm-field'), intervalSelect=el('select'), intervalLabel=el('label','Back up at most every');
         intervalSelect.id='sm-field-interval';intervalLabel.htmlFor=intervalSelect.id;
         [[0,'Every Dashboard open'],[6,'6 hours'],[12,'12 hours'],[24,'24 hours'],[168,'7 days']].forEach(([value,text])=>{const option=el('option',text);option.value=value;option.selected=value===data.automatic.interval_hours;intervalSelect.append(option);});
-        interval.append(intervalLabel,intervalSelect,note('A backup is made when the Dashboard home page is next opened after this time has passed, and before a restore or Compact all. Never more often than every 10 minutes.'));
+        interval.append(intervalLabel,intervalSelect,note('A backup is made when the Dashboard home page is next opened after this time has passed, and before a restore, Compact all or a database Compact. Never more often than every 10 minutes; the backup before a restore or Compact only waits those 10 minutes.'));
         const age=field('Delete automatic backups older than (days)','max_age_days','number',data.automatic.max_age_days,'0 keeps backups of any age. The newest backup and pinned backups are always kept.');
         age.input.min=0;age.input.max=3650;age.input.step=1;age.input.required=true;
         const row=el('div',null,'sm-grid sm-two');row.append(enabled.wrap,keep.wrap,interval,age.wrap);form.append(row,button('Save backup settings',()=>form.requestSubmit()));
@@ -466,9 +469,9 @@
                 if (item.idle_in_transaction) state.append(el('strong','Idle in transaction over 1 min','sm-error'));
                 const actions = el('div',null,'sm-actions');
                 actions.append(button('Cancel query',() => confirmAction('Cancel query','Ask session ' + item.pid + ' (' + (item.database || 'no database') + ') to stop its current query. The session stays connected.',
-                    () => action('cancel_backend',{pid:String(item.pid)}))),
+                    () => action('cancel_backend',{pid:String(item.pid),backend_start:item.backend_start}))),
                     button('End session',() => confirmAction('End session','Disconnect session ' + item.pid + ' (' + (item.database || 'no database') + '). Its open transaction is rolled back, and the server or game that owns it may log errors or reconnect.',
-                    () => action('terminate_backend',{pid:String(item.pid)})),'sm-danger'));
+                    () => action('terminate_backend',{pid:String(item.pid),backend_start:item.backend_start})),'sm-danger'));
                 return [session,item.client,state,duration(item.state_seconds),duration(item.query_seconds),el('code',item.query || '','sm-query'),actions];
             }));
             list.querySelectorAll('tbody tr').forEach((row,i) => { const item = data.sessions[i]; if (item.long_running || item.idle_in_transaction) row.classList.add('sm-row-alert'); });
