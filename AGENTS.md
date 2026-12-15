@@ -8,7 +8,8 @@
 
 ## Mixed-version switch
 
-- Servers use the Dashboard's shared storage pages only while `lib/storage_fragment.php` exists. That file is removed, so current and older servers keep their own pages. Do not add it back.
+- Servers use the Dashboard's shared storage pages only while `lib/storage_fragment.php` exists. That file is removed, so older CHIM, STOBE and DIALECTIC servers fall back to their own Playthrough Saves pages. Do not add it back.
+- Older servers' Control Panel tabs that point at Dashboard pages no longer work as before until the server is updated: `distro_debugger.php?tab=<mod>` shows the Distro page, `data_manager.php?mod=lorkhan` shows Database Manager, and `database_manager.php` returns a 404.
 - The Dashboard keeps no redirects or notices for mod pages. `distro_debugger.php` always shows the Distro page, and `data_manager.php` always shows Database Manager, whatever `tab` or `mod` value an older link sends. `view` only picks a Database Manager tab (overview, backups or advanced).
 
 ## Database Manager

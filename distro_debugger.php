@@ -1325,7 +1325,7 @@ $mcpApiSourceLabel = $mcpApiKeySource === 'stobe' ? 'STOBE' : 'CHIM';
     let useLocalTime = (localStorage.getItem(TIMEZONE_KEY) || UTC_MODE) === LOCAL_MODE;
     let diagnosticsLoadingButton = null;
     let diagnosticsLoadingTimeout = null;
-    const mcpStatusApiBase = '<?= h($_SERVER['PHP_SELF'] ?? 'distro_debugger.php') ?>';
+    const mcpStatusApiBase = <?= json_encode(strval($_SERVER['SCRIPT_NAME'] ?? 'distro_debugger.php'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
     const mcpConnectionConfigApi = mcpStatusApiBase + '?mcp_connection_config=1';
     const mcpHost = '<?= h($mcpHost) ?>';
     const defaultMcpPort = <?= intval($mcpPort) ?>;
