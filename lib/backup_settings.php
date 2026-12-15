@@ -9,8 +9,12 @@ function dashboardBackupSettingsPath(): string
 
 function dashboardDefaultBackupSettings(): array
 {
-    return ['enabled' => false, 'keep' => 5, 'last_backup_at' => null];
+    return ['enabled' => false, 'keep' => 5, 'last_backup_at' => null, 'interval_hours' => 0, 'max_age_days' => 0,
+        'pinned' => [], 'verified' => []];
 }
+
+// Minimum gaps between automatic backups that the settings form offers. 0 means every Dashboard open.
+const DASHBOARD_BACKUP_INTERVALS = [0, 6, 12, 24, 168];
 
 // Accept only known keys and safe values; anything else falls back to the defaults.
 function dashboardNormalizeBackupSettings(array $values): array
@@ -21,6 +25,21 @@ function dashboardNormalizeBackupSettings(array $values): array
     if (is_int($keep) && $keep > 0 && $keep < 100) $settings['keep'] = $keep;
     $last = $values['last_backup_at'] ?? null;
     if (is_string($last) && strtotime($last) !== false) $settings['last_backup_at'] = $last;
+    if (in_array($values['interval_hours'] ?? null, DASHBOARD_BACKUP_INTERVALS, true)) $settings['interval_hours'] = $values['interval_hours'];
+    $age = $values['max_age_days'] ?? null;
+    if (is_int($age) && $age >= 0 && $age <= 3650) $settings['max_age_days'] = $age;
+    // Pins and verification results are keyed by backup filename; only well-formed names are kept.
+    foreach (is_array($values['pinned'] ?? null) ? $values['pinned'] : [] as $name) {
+        if (is_string($name) && preg_match('/^auto_backup_[A-Za-z0-9_.-]+\.sql$/', $name)) $settings['pinned'][] = $name;
+    }
+    $settings['pinned'] = array_slice(array_values(array_unique($settings['pinned'])), -200);
+    foreach (is_array($values['verified'] ?? null) ? $values['verified'] : [] as $name => $result) {
+        if (is_string($name) && preg_match('/^(?:auto_backup_[A-Za-z0-9_.-]+\.sql|predelete_[A-Za-z0-9_.-]+\.dump)$/', $name)
+            && is_array($result) && is_bool($result['ok'] ?? null) && is_int($result['at'] ?? null)) {
+            $settings['verified'][$name] = ['ok' => $result['ok'], 'at' => $result['at'], 'detail' => substr((string)($result['detail'] ?? ''), 0, 200)];
+        }
+    }
+    $settings['verified'] = array_slice($settings['verified'], -200, null, true);
     return $settings;
 }
 
@@ -85,6 +104,16 @@ function dashboardSaveBackupSettings(array $changes): array
     $settings = dashboardNormalizeBackupSettings(array_merge(dashboardBackupSettings(), $changes));
     dashboardWriteBackupSettings($settings);
     return $settings;
+}
+
+// Save one backup's verification result, or forget a deleted backup by passing null.
+function dashboardRecordBackupVerification(string $filename, ?array $result): void
+{
+    $settings = dashboardBackupSettings();
+    unset($settings['verified'][$filename]);
+    if ($result === null) $settings['pinned'] = array_values(array_diff($settings['pinned'], [$filename]));
+    else $settings['verified'][$filename] = ['ok' => $result['ok'], 'at' => time(), 'detail' => $result['detail']];
+    dashboardWriteBackupSettings($settings);
 }
 
 // Replace the settings file atomically so a reader never sees a partial file.

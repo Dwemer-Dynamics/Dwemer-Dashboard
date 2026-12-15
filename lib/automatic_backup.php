@@ -63,6 +63,13 @@ class DashboardAutomaticBackup {
             if ($backupCreated && file_exists($filepath) && filesize($filepath) > 0) {
                 $fileSize = filesize($filepath);
                 dashboardAutomaticBackupLogInfo("Automatic database backup created successfully: " . $filename . " (Size: " . self::formatFileSize($fileSize) . ")");
+                $verification = dashboardVerifyBackupFile($filepath);
+                if (!$verification['ok']) dashboardAutomaticBackupLogWarn("Automatic backup verification failed: " . $filename . " - " . $verification['detail']);
+                try {
+                    dashboardRecordBackupVerification($filename, $verification);
+                } catch (RuntimeException $e) {
+                    dashboardAutomaticBackupLogWarn("Could not record backup verification: " . $e->getMessage());
+                }
                 $this->cleanupOldBackups();
                 return true;
             }
@@ -103,18 +110,24 @@ class DashboardAutomaticBackup {
         return $backups;
     }
 
+    // Pinned backups never count toward the keep limit and are never removed. Unpinned backups beyond
+    // the keep limit, or older than the age limit when one is set, are deleted, newest kept first.
     private function cleanupOldBackups() {
-        $this->maxBackups = dashboardBackupSettings()['keep'];
-
-        $backups = $this->getBackups();
-        if (count($backups) > $this->maxBackups) {
-            $toDelete = array_slice($backups, $this->maxBackups);
-            foreach ($toDelete as $backup) {
-                if (unlink($backup['filepath'])) {
-                    dashboardAutomaticBackupLogInfo("Deleted old automatic backup: " . $backup['filename']);
-                } else {
-                    dashboardAutomaticBackupLogWarn("Failed to delete old automatic backup: " . $backup['filename']);
+        $settings = dashboardBackupSettings();
+        $this->maxBackups = $settings['keep'];
+        $backups = array_values(array_filter($this->getBackups(), static fn(array $backup): bool => !in_array($backup['filename'], $settings['pinned'], true)));
+        $oldest = $settings['max_age_days'] > 0 ? time() - $settings['max_age_days'] * 86400 : null;
+        foreach ($backups as $index => $backup) {
+            if ($index < $this->maxBackups && ($oldest === null || $backup['date'] >= $oldest || $index === 0)) continue;
+            if (unlink($backup['filepath'])) {
+                dashboardAutomaticBackupLogInfo("Deleted old automatic backup: " . $backup['filename']);
+                try {
+                    dashboardRecordBackupVerification($backup['filename'], null);
+                } catch (RuntimeException $e) {
+                    dashboardAutomaticBackupLogWarn("Could not update backup records: " . $e->getMessage());
                 }
+            } else {
+                dashboardAutomaticBackupLogWarn("Failed to delete old automatic backup: " . $backup['filename']);
             }
         }
     }
@@ -129,13 +142,18 @@ class DashboardAutomaticBackup {
 
     public function deleteBackup($filename) {
         $filepath = $this->backupDir . $filename;
-        if (strpos($filename, 'auto_backup_') !== 0) {
+        if (strpos($filename, 'auto_backup_') !== 0 && strpos($filename, 'predelete_') !== 0) {
             dashboardAutomaticBackupLogWarn("Attempted to delete non-automatic backup file: " . $filename);
             return false;
         }
 
         if (file_exists($filepath) && unlink($filepath)) {
             dashboardAutomaticBackupLogInfo("Manual deletion of automatic backup: " . $filename);
+            try {
+                dashboardRecordBackupVerification($filename, null);
+            } catch (RuntimeException $e) {
+                dashboardAutomaticBackupLogWarn("Could not update backup records: " . $e->getMessage());
+            }
             return true;
         }
 
@@ -143,7 +161,8 @@ class DashboardAutomaticBackup {
     }
 
     public function shouldCreateBackup() {
-        $cooldownSeconds = 600;
+        // The chosen interval is a minimum gap; even "every Dashboard open" waits 10 minutes between backups.
+        $cooldownSeconds = max(600, dashboardBackupSettings()['interval_hours'] * 3600);
 
         try {
             $backups = $this->getBackups();

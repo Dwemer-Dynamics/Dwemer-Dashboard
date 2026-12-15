@@ -642,6 +642,11 @@ textarea {
     background: #3a2627;
 }
 
+/* "Close your games" banner beside destructive database actions. */
+#sm-content>.sm-warning,.sm-panel>.sm-warning {
+    margin: 12px 0 16px;
+}
+
 .sm-summary .sm-warning,.sm-dialog-body .sm-table-wrap {
     margin-top: 12px;
 }

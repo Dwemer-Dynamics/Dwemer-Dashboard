@@ -6,6 +6,27 @@ function dashboardIsClusterBackup(string $path): bool
     return is_string($header) && preg_match('/^-- PostgreSQL database cluster dump\r?$/m', $header) === 1;
 }
 
+// Check a finished backup without restoring it: pg_dumpall SQL needs its cluster header and completion trailer;
+// a pg_dump custom-format file must be readable by pg_restore --list.
+function dashboardVerifyBackupFile(string $path): array
+{
+    clearstatcache(true, $path);
+    if (!is_file($path) || !filesize($path)) return ['ok' => false, 'detail' => 'The file is missing or empty.'];
+    if (str_ends_with(strtolower($path), '.dump')) {
+        $output = [];
+        $exitCode = 0;
+        exec('pg_restore --list ' . escapeshellarg($path) . ' 2>&1', $output, $exitCode);
+        return $exitCode === 0 ? ['ok' => true, 'detail' => 'pg_restore can read the archive.']
+            : ['ok' => false, 'detail' => 'pg_restore cannot read the archive.'];
+    }
+    $tail = @file_get_contents($path, false, null, max(0, filesize($path) - 4096));
+    if (!dashboardIsClusterBackup($path)) return ['ok' => false, 'detail' => 'The full PostgreSQL backup header is missing.'];
+    if (!is_string($tail) || !str_contains($tail, '-- PostgreSQL database cluster dump complete')) {
+        return ['ok' => false, 'detail' => 'The backup is incomplete: the completion line is missing.'];
+    }
+    return ['ok' => true, 'detail' => 'Header and completion line found.'];
+}
+
 // Manual and automatic Distro backups share an unfiltered pg_dumpall export.
 function dashboardCreateClusterBackup(string $path, string $host, string $port, string $user, string $password, string &$error = ''): bool
 {

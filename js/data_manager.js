@@ -195,6 +195,7 @@
         return {wrap,input};
     }
 
+    function closeGamesBanner() { return note('Close your games and mod servers before changing databases.','sm-warning'); }
     // Mod databases whose server Control Panel has its own cleanup tools.
     const modDatabases = {dwemer:'CHIM',stobe:'STOBE',dialectic:'DIALECTIC',lorkhan:'LORKHAN'};
     function disk(space) { return space ? bytes(space.free) + ' free of ' + bytes(space.total) : 'Not readable'; }
@@ -237,7 +238,25 @@
         if (item.name !== 'postgres') actions.append(button('Compact',() => confirmAction('Compact ' + item.name,
             'Reclaim unused space in ' + item.name + '. This locks its tables and can take a long time. If a table is in use, the database is skipped after 30 seconds. Close your games and stop the mod servers first.',
             () => action('compact_database',{database:item.name})),'sm-danger'));
+        if (item.name !== 'postgres') actions.append(button('Duplicate',() => duplicateDatabase(item.name)));
+        // The server enforces the protected list; the button is hidden only to avoid a dead end.
+        if (!item.protected) actions.append(button('Delete',() => deleteDatabase(item),'sm-danger'));
         return actions;
+    }
+    function duplicateDatabase(name) {
+        const copy = field('New database name','new_name','text','','Leave blank for ' + name + '_copy_<date>_<time>. Lowercase letters, digits and underscores only.');
+        copy.input.maxLength = 63; copy.input.pattern = '[a-z_][a-z0-9_]{0,62}'; copy.input.autocomplete = 'off';
+        openDialog('Duplicate ' + name,[note('Create a new database as an exact copy of ' + name + '. The copy needs ' + name + ' to have no open sessions and the database size plus 1 GB of free disk.','sm-muted'),
+            closeGamesBanner(),copy.wrap],[button('Duplicate',() => { if (copy.input.reportValidity()) perform(() => action('duplicate_database',{database:name,new_name:copy.input.value.trim()})); },'sm-primary')]);
+    }
+    function deleteDatabase(item) {
+        const confirmName = field('Type ' + item.name + ' to confirm','confirm_name','text','');
+        confirmName.input.autocomplete = 'off'; confirmName.input.spellcheck = false;
+        const remove = button('Delete database',() => perform(() => action('delete_database',{database:item.name,confirm_name:confirmName.input.value})),'sm-danger');
+        remove.disabled = true;
+        confirmName.input.addEventListener('input',() => { remove.disabled = confirmName.input.value !== item.name; });
+        openDialog('Delete ' + item.name,[note('Permanently delete ' + item.name + ' (' + bytes(item.bytes) + '). A pg_dump backup is saved to the backup list first; if it fails or cannot be verified, nothing is deleted.','sm-muted'),
+            note('Deletion is refused while any server or game is connected to this database. Restore the backup with pg_restore if you need it again.','sm-warning'),confirmName.wrap],[remove]);
     }
     // Every database in the cluster with its size, plus read-only server health.
     async function overview(ticket) {
@@ -254,6 +273,7 @@
             const warnings = el('div',null,'sm-warning'); health.warnings.forEach(text => warnings.append(el('p',text))); summary.append(warnings);
         }
         content.append(summary);
+        content.append(closeGamesBanner());
         if (data.truncated) content.append(note('Showing the 50 largest databases.'));
         if (data.databases.length) {
             // List every returned database; the shared table height cap would hide most of them.
@@ -401,23 +421,33 @@
         content.append(recoveryHost);
         const box=panel('Automatic database backups'), form=el('form',null,'sm-form');
         const enabled=field('Create automatic backups','enabled','checkbox',data.automatic.enabled,'Off by default. New archives include every PostgreSQL database and server role, including other mods and test databases.');
-        const keep=field('Backups to keep','keep','number',data.automatic.keep,'Old automatic backup files are removed as new backups are created.');
+        const keep=field('Backups to keep','keep','number',data.automatic.keep,'Old automatic backup files are removed as new backups are created. Pinned backups do not count.');
         keep.input.min=1;keep.input.max=10;keep.input.step=1;keep.input.required=true;
-        const row=el('div',null,'sm-grid sm-two');row.append(enabled.wrap,keep.wrap);form.append(row,button('Save backup settings',()=>form.requestSubmit()));
+        const interval=el('div',null,'sm-field'), intervalSelect=el('select'), intervalLabel=el('label','Back up at most every');
+        intervalSelect.id='sm-field-interval';intervalLabel.htmlFor=intervalSelect.id;
+        [[0,'Every Dashboard open'],[6,'6 hours'],[12,'12 hours'],[24,'24 hours'],[168,'7 days']].forEach(([value,text])=>{const option=el('option',text);option.value=value;option.selected=value===data.automatic.interval_hours;intervalSelect.append(option);});
+        interval.append(intervalLabel,intervalSelect,note('A backup is made when the Dashboard home page is next opened after this time has passed, and before a restore or Compact all. Never more often than every 10 minutes.'));
+        const age=field('Delete automatic backups older than (days)','max_age_days','number',data.automatic.max_age_days,'0 keeps backups of any age. The newest backup and pinned backups are always kept.');
+        age.input.min=0;age.input.max=3650;age.input.step=1;age.input.required=true;
+        const row=el('div',null,'sm-grid sm-two');row.append(enabled.wrap,keep.wrap,interval,age.wrap);form.append(row,button('Save backup settings',()=>form.requestSubmit()));
         form.addEventListener('input',()=>dirty=true);
         form.addEventListener('submit',event=>{event.preventDefault();if(form.reportValidity())confirmAction('Save backup settings',
-            (enabled.input.checked?'Enable automatic backups':'Disable automatic backups')+' and keep '+keep.input.value+' automatic archives. Reducing the limit can remove older backup files when the next archive is created.',
-            ()=>action('save_backup_settings',{enabled:enabled.input.checked?'1':'0',keep:keep.input.value}),false);});
+            (enabled.input.checked?'Enable automatic backups':'Disable automatic backups')+' and keep '+keep.input.value+' unpinned automatic archives'+(Number(age.input.value)>0?', none older than '+age.input.value+' days':'')+'. Lower limits can remove older backup files when the next archive is created.',
+            ()=>action('save_backup_settings',{enabled:enabled.input.checked?'1':'0',keep:keep.input.value,interval_hours:intervalSelect.value,max_age_days:age.input.value}),false);});
         box.append(form);content.append(box);
         const list=data.backups;
         if(!list.items.length){content.append(note(search?'No backups match your search.':'No backup files found in the server’s backup folders.','sm-empty'));return;}
         content.append(table(['Backup file','Saved on','Size','Scope hint','Actions'],list.items.map(item=>{
-            const name=el('div');name.append(el('div',item.filename,'sm-name'),note(item.source==='automatic'?'Automatic archive':'Server import folder'));
+            const name=el('div'), check=item.verification;
+            name.append(el('div',item.filename,'sm-name'),note((item.source==='automatic'?(item.filename.startsWith('predelete_')?'Pre-delete backup':'Automatic archive'):'Server import folder')+(item.pinned?' · Pinned':'')));
+            if(item.can_verify)name.append(note(check?(check.ok?'Verified ':'Verification failed ')+date(check.at*1000)+(check.ok?'':': '+check.detail):'Not verified',check&&!check.ok?'sm-help sm-error':'sm-help'));
             const fields={filename:item.filename,source:item.source}, actions=el('div',null,'sm-actions');
             if(item.can_restore !== false)actions.append(button('Restore',()=>previewRestore(fields)));
             else if(item.can_recover)actions.append(button('Recover safely',()=>startRecovery(item)));
             if(item.can_download)actions.append(button('Download',()=>perform(()=>action('download_backup',fields),false)));
-            if(item.can_delete)actions.append(button('Delete',()=>confirmAction('Delete backup file','Permanently delete “'+item.filename+'”. This does not change the live database.',
+            if(item.can_verify)actions.append(button('Verify',()=>perform(()=>action('verify_backup',fields))));
+            if(item.can_pin)actions.append(button(item.pinned?'Unpin':'Pin',()=>perform(()=>action('pin_backup',{...fields,pinned:item.pinned?'0':'1'}))));
+            if(item.can_delete)actions.append(button('Delete',()=>confirmAction('Delete backup file','Permanently delete “'+item.filename+'”'+(item.pinned?', a pinned backup':'')+'. This does not change the live database.',
                 ()=>action('delete_backup',fields)),'sm-danger'));
             return[name,date(item.modified*1000),bytes(item.size),item.scope,actions];
         })),note('Scope hints come from filenames. Restore inspects the file contents before asking you to confirm.'),pager(list));
@@ -429,14 +459,18 @@
             const data = await request('api/storage_tools.php?view=activity');
             if (!host.isConnected) return;
             if (!data.sessions.length) { host.replaceChildren(note('No other client sessions are connected.','sm-empty')); return; }
-            const list = table(['Session','Client','State','In state','Query age','Query'],data.sessions.map(item => {
+            const list = table(['Session','Client','State','In state','Query age','Query','Actions'],data.sessions.map(item => {
                 const session = el('div'); session.append(el('div',item.database || '—','sm-name'),note('PID ' + item.pid + ' · ' + (item.user || '—') + (item.application ? ' · ' + item.application : '')));
                 const state = el('div'); state.append(el('div',item.state || 'unknown'));
                 if (item.long_running) state.append(el('strong','Running over 1 min','sm-error'));
                 if (item.idle_in_transaction) state.append(el('strong','Idle in transaction over 1 min','sm-error'));
-                return [session,item.client,state,duration(item.state_seconds),duration(item.query_seconds),el('code',item.query || '','sm-query')];
+                const actions = el('div',null,'sm-actions');
+                actions.append(button('Cancel query',() => confirmAction('Cancel query','Ask session ' + item.pid + ' (' + (item.database || 'no database') + ') to stop its current query. The session stays connected.',
+                    () => action('cancel_backend',{pid:String(item.pid)}))),
+                    button('End session',() => confirmAction('End session','Disconnect session ' + item.pid + ' (' + (item.database || 'no database') + '). Its open transaction is rolled back, and the server or game that owns it may log errors or reconnect.',
+                    () => action('terminate_backend',{pid:String(item.pid)})),'sm-danger'));
+                return [session,item.client,state,duration(item.state_seconds),duration(item.query_seconds),el('code',item.query || '','sm-query'),actions];
             }));
-            list.classList.add('sm-table-data');
             list.querySelectorAll('tbody tr').forEach((row,i) => { const item = data.sessions[i]; if (item.long_running || item.idle_in_transaction) row.classList.add('sm-row-alert'); });
             host.replaceChildren(list);
             if (data.truncated) host.append(note('Showing the first 100 sessions.'));
@@ -449,7 +483,7 @@
         const box=panel('Database tools'), actions=el('div',null,'sm-actions');
         actions.append(button('Compact all databases',()=>confirmAction('Compact all databases','Reclaim unused space in every Distro and mod database on the PostgreSQL server. This locks tables and can take a long time. A database with a table in use is skipped after 30 seconds. Stop every game and mod server first.',
             ()=>action('maintenance')),'sm-danger'));
-        box.append(note('Maintenance can reclaim unused disk space. It does not choose or delete old events. Each mod server’s Control Panel has its own database repairs and version tools.'),el('br'),actions);
+        box.append(note('Maintenance can reclaim unused disk space. It does not choose or delete old events. Each mod server’s Control Panel has its own database repairs and version tools.'),closeGamesBanner(),actions);
         const activity=panel(), head=el('div',null,'sm-panel-title'), host=el('div');
         head.append(el('h3','Server activity'),button('Refresh activity',()=>loadActivity(host)));
         activity.append(head,note('Client sessions connected to PostgreSQL. Highlighted rows have run, or stayed idle inside a transaction, for over a minute.'),host);
