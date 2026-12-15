@@ -12,7 +12,8 @@
     // Display names only; the installed catalog in the status reply decides which providers are offered.
     const PROVIDERS = {openrouter:'OpenRouter', openai:'OpenAI', inworld:'Inworld', deepgram:'Deepgram', google:'Google',
         azure:'Azure', elevenlabs:'ElevenLabs', replicate:'Replicate', cartesia:'Cartesia', nano_gpt:'Nano-GPT', deepl:'DeepL',
-        groq:'Groq', ploofy:'Ploofy', atlascloud:'AtlasCloud', ollama_cloud:'Ollama Cloud', custom_openai:'Custom OpenAI-compatible'};
+        groq:'Groq', ploofy:'Ploofy', atlascloud:'AtlasCloud', ollama_cloud:'Ollama Cloud', custom_openai:'Custom OpenAI-compatible',
+        sunoapi:'SunoAPI.org', fal:'fal.ai', ace_step:'ACE-Step'};
     // Catalog providers listed without an Add key slot; their already saved keys still show and stay editable.
     const NO_NEW_KEYS = new Set(['custom_openai']);
     const MESSAGES = {
@@ -74,7 +75,8 @@
     }
 
     function providerName(provider) {
-        return Object.prototype.hasOwnProperty.call(PROVIDERS, provider) ? PROVIDERS[provider] : String(provider);
+        // Unknown ids show with spaces: the title font draws '_' as a solid block.
+        return Object.prototype.hasOwnProperty.call(PROVIDERS, provider) ? PROVIDERS[provider] : String(provider).replace(/_/g, ' ');
     }
 
     // One shared modal for Edit and Add key; `active` is the row or slot it is open for.
