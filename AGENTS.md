@@ -3,8 +3,8 @@
 ## Ownership: servers versus Dashboard
 
 - Each mod server (CHIM/HerikaServer, STOBE/StobeServer, DIALECTIC/DialecticServer, LORKHAN/LorkhanServer, REIGN/ReignServer) owns its own logs, Playthrough Saves and mod database tools in its Control Panel. Do not add mod log viewers, playthrough views or per-mod database operations back to the Dashboard.
-- The Dashboard owns only Distro service logs and the Kagrenac MCP panel ([distro_debugger.php](distro_debugger.php)), and whole-PostgreSQL backup, restore, automatic backups, safe recovery and maintenance ([data_manager.php](data_manager.php), titled Database Manager).
-- Never run a server's playthrough or database SQL from the Dashboard, and never bootstrap a server (its config, profile or SQL class) for Database Manager work. The Kagrenac MCP panel is the one exception: it reads the CHIM and STOBE OpenRouter keys and CHIM's MCP settings.
+- The Dashboard owns only Distro service logs ([distro_debugger.php](distro_debugger.php)), and whole-PostgreSQL backup, restore, automatic backups, safe recovery and maintenance ([data_manager.php](data_manager.php), titled Database Manager).
+- Never run a server's playthrough or database SQL from the Dashboard, and never bootstrap a server (its config, profile or SQL class) for Database Manager work.
 
 ## Mixed-version switch
 
