@@ -173,7 +173,7 @@
     }
     function showResult(data) {
         const details = el('pre',null,'sm-result');
-        details.textContent = data.details.map(item => (item.label || item.database || item.name || '') + ': ' + (item.ok ? 'Completed' : 'Failed') + '\n' + (item.output || '')).join('\n\n');
+        details.textContent = data.details.map(item => (item.label || item.database || item.name || '') + ': ' + (item.warning ? 'Skipped (busy)' : item.ok ? 'Completed' : 'Failed') + '\n' + (item.output || '')).join('\n\n');
         openDialog('Operation results',[note(data.message),details]);
         dialogActions.replaceChildren(button('Close',()=>dialog.close()));
     }
@@ -361,7 +361,7 @@
     function advanced() {
         content.replaceChildren(toolbar('Advanced','Maintenance for the whole PostgreSQL server. Stop the affected games before making database changes.'));
         const box=panel('Database tools'), actions=el('div',null,'sm-actions');
-        actions.append(button('Compact all databases',()=>confirmAction('Compact all databases','Reclaim unused space in every database on the PostgreSQL server. This locks tables and can take a long time. Stop every game and mod server first.',
+        actions.append(button('Compact all databases',()=>confirmAction('Compact all databases','Reclaim unused space in every Distro and mod database on the PostgreSQL server. This locks tables and can take a long time. A database with a table in use is skipped after 30 seconds. Stop every game and mod server first.',
             ()=>action('maintenance')),'sm-danger'));
         const pgAdmin=el('a','Open pgAdmin','sm-button');pgAdmin.href=config.prefix+'/pgAdmin/';pgAdmin.target='_blank';pgAdmin.rel='noopener';actions.append(pgAdmin);
         box.append(note('Maintenance can reclaim unused disk space. It does not choose or delete old events. Each mod server’s Control Panel has its own database repairs and version tools.'),el('br'),actions);

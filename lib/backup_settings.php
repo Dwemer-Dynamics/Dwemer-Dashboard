@@ -65,15 +65,18 @@ function dashboardBackupSettings(): array
         $decoded = json_decode((string)@file_get_contents($path, false, null, 0, 65536), true);
         return dashboardNormalizeBackupSettings(is_array($decoded) ? $decoded : []);
     }
+    // Migrate at most once per request, so an unwritable file is logged once rather than on every read.
+    static $migrated = null;
+    if ($migrated !== null) return $migrated;
     $legacy = dashboardReadLegacyBackupSettings();
-    if ($legacy === null) return dashboardDefaultBackupSettings();
-    $settings = dashboardNormalizeBackupSettings($legacy);
+    if ($legacy === null) return $migrated = dashboardDefaultBackupSettings();
+    $migrated = dashboardNormalizeBackupSettings($legacy);
     try {
-        dashboardWriteBackupSettings($settings);
+        dashboardWriteBackupSettings($migrated);
     } catch (RuntimeException $e) {
         error_log('[DashboardBackupSettings] Migrated settings could not be saved (' . $e->getMessage() . ')');
     }
-    return $settings;
+    return $migrated;
 }
 
 // Merge changes into the current settings and save them.

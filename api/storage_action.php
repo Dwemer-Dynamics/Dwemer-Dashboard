@@ -127,11 +127,16 @@ try {
         sm_action_finish(true, 'Automatic backup settings saved.');
     }
     if ($operation === 'maintenance') {
+        // Nothing below writes the session; release it so other Dashboard pages stay usable during the long run.
+        // The storage action lock is a file lock and stays held until this request ends.
+        session_write_close();
         // As before, a due automatic backup runs first when automatic backups are on.
         deferredDashboardAutomaticBackupInit();
         $results = sm_run_maintenance();
         $ok = !in_array(false, array_column($results, 'ok'), true);
-        sm_action_finish($ok, $ok ? 'Database maintenance finished.' : 'One or more maintenance operations failed.', $results);
+        $busy = in_array(true, array_column($results, 'warning'), true);
+        sm_action_finish($ok, !$ok ? 'One or more maintenance operations failed.'
+            : ($busy ? 'Database maintenance finished. Some databases were busy and were skipped.' : 'Database maintenance finished.'), $results);
     }
     throw new InvalidArgumentException('That operation is not available here.');
 } catch (StorageActionResult $finished) {

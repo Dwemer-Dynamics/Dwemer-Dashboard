@@ -14,7 +14,9 @@ if (isset($modServers[$mod])) {
     if ($mod === 'lorkhan' && is_string($_GET['installation_id'] ?? null) && preg_match('/^[a-f0-9-]{36}$/Di', $_GET['installation_id'])) {
         $query['installation_id'] = $_GET['installation_id'];
     }
-    $url = ($mod === 'lorkhan' ? dm_lorkhan_origin() : dm_url_prefix()) . '/' . $directory . '/ui/playthrough_manager.php'
+    // Older LORKHAN Control Panels open their Database tab as view=advanced; it maps to LORKHAN's own Database Manager.
+    $page = ($mod === 'lorkhan' && ($_GET['view'] ?? '') === 'advanced') ? 'database_manager.php' : 'playthrough_manager.php';
+    $url = ($mod === 'lorkhan' ? dm_lorkhan_origin() : dm_url_prefix()) . '/' . $directory . '/ui/' . $page
         . ($query ? '?' . http_build_query($query) : '');
     if (!$isGet) {
         http_response_code(409);

@@ -769,17 +769,43 @@ $isEmbeddedView = in_array($embedParam, ['1', 'true', 'yes', 'on'], true);
 
 // Mod logs moved to each server's own Control Panel. Link there and never redirect:
 // older LORKHAN servers send their own log page here, so a redirect would loop.
+// Older Control Panels still iframe this page, so link straight to a log page that exists in
+// both old and new server versions instead of back to the Control Panel that embedded us.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'server_version.php';
 $requestedTab = strtolower(trim(strval($_GET['tab'] ?? '')));
+// Installed server file beside the Dashboard or under the web root; '' when absent.
+$installedServerFile = static function (string $directory, string $file): string {
+    foreach ([dirname(__DIR__) . '/' . $directory, '/var/www/html/' . $directory] as $root) {
+        if (is_file($root . '/' . $file)) {
+            return $root . '/' . $file;
+        }
+    }
+    return '';
+};
+$embedSuffix = $isEmbeddedView ? '?embed=1' : '';
 $movedLogTabs = [
-    'chim' => ['CHIM', dm_url_prefix() . '/HerikaServer/ui/control_panel.php'],
-    'stobe' => ['STOBE', dm_url_prefix() . '/StobeServer/ui/controlpanel_hub.php'],
-    'dialectic' => ['DIALECTIC', dm_url_prefix() . '/DialecticServer/ui/control_panel.php'],
-    'lorkhan' => ['LORKHAN', dm_lorkhan_origin() . '/LorkhanServer/ui/control_panel.php'],
-    'reign' => ['REIGN', dm_origin_with_port(5101) . '/'],
+    'chim' => ['CHIM', dm_url_prefix() . '/HerikaServer/ui/tests/apache2err.php' . $embedSuffix, 'Open CHIM server logs'],
+    'stobe' => ['STOBE', dm_url_prefix() . '/StobeServer/ui/logs.php' . $embedSuffix, 'Open STOBE server logs'],
+    'reign' => ['REIGN', dm_origin_with_port(5101) . '/', 'Open the REIGN UI'],
 ];
+if ($requestedTab === 'dialectic') {
+    $movedLogTabs['dialectic'] = $installedServerFile('DialecticServer', 'ui/tests/apache2err.php') !== ''
+        ? ['DIALECTIC', dm_url_prefix() . '/DialecticServer/ui/tests/apache2err.php' . $embedSuffix, 'Open DIALECTIC server logs']
+        : ['DIALECTIC', dm_url_prefix() . '/DialecticServer/ui/control_panel.php', 'Open the DIALECTIC Control Panel', 'Update DIALECTIC to view its logs.'];
+}
+if ($requestedTab === 'lorkhan') {
+    // Older LORKHAN server_logs.php only redirects back here; link to it only once it is the real viewer.
+    $lorkhanLogs = $installedServerFile('LorkhanServer', 'ui/server_logs.php');
+    $lorkhanLogsBody = $lorkhanLogs !== '' ? @file_get_contents($lorkhanLogs, false, null, 0, 262144) : false;
+    $movedLogTabs['lorkhan'] = is_string($lorkhanLogsBody) && !str_contains($lorkhanLogsBody, 'distro_debugger.php')
+        ? ['LORKHAN', dm_lorkhan_origin() . '/LorkhanServer/ui/server_logs.php' . $embedSuffix, 'Open LORKHAN server logs']
+        : ['LORKHAN', '', '', 'Update LORKHAN to view its logs.'];
+}
 if (isset($movedLogTabs[$requestedTab])) {
-    [$movedLabel, $movedUrl] = $movedLogTabs[$requestedTab];
+    [$movedLabel, $movedUrl, $movedLinkText] = $movedLogTabs[$requestedTab];
+    $movedUpdateNote = $movedLogTabs[$requestedTab][3] ?? '';
+    // Embedded log links stay in the Control Panel's frame; a Control Panel link replaces the whole page.
+    $movedTarget = ($isEmbeddedView && !str_ends_with($movedUrl, '/control_panel.php')) ? '' : ' target="_top"';
     header('Content-Type: text/html; charset=utf-8');
     header('Cache-Control: no-store');
     ?>
@@ -801,7 +827,8 @@ if (isset($movedLogTabs[$requestedTab])) {
     </header>
     <div class="info-message" role="status">
         <?= h($movedLabel) ?> logs now live in the <?= h($movedLabel) ?> server's Control Panel.
-        <a href="<?= h($movedUrl) ?>" target="_top">Open the <?= h($movedLabel) ?> Control Panel</a>
+        <?php if ($movedUpdateNote !== ''): ?><?= h($movedUpdateNote) ?><?php endif; ?>
+        <?php if ($movedUrl !== ''): ?><a href="<?= h($movedUrl) ?>"<?= $movedTarget ?>><?= h($movedLinkText) ?></a><?php endif; ?>
     </div>
 </main>
 </body>

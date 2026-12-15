@@ -100,13 +100,16 @@ function sm_database_sizes(): array
     }
 }
 
-// Maintenance covers every connectable database in the cluster: VACUUM FULL ANALYZE, one database at a time.
+// Maintenance covers every connectable database except PostgreSQL's own 'postgres' maintenance database:
+// VACUUM FULL ANALYZE, one database at a time. A table another session holds fails that database after
+// lock_timeout instead of hanging the request; it is reported as a busy warning, not a failure.
 function sm_run_maintenance(): array
 {
     $conn = sm_cluster_connect();
     try {
         $result = @pg_query($conn, "SELECT datname FROM pg_database
-            WHERE datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT') ORDER BY datname");
+            WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres'
+                AND has_database_privilege(oid, 'CONNECT') ORDER BY datname");
         if (!$result) throw new RuntimeException('The database list could not be read.');
         $databases = pg_fetch_all_columns($result, 0);
     } finally {
@@ -116,9 +119,16 @@ function sm_run_maintenance(): array
     foreach ($databases as $database) {
         $output = [];
         $exitCode = 0;
-        exec('PGPASSWORD=dwemer psql -h localhost -p 5432 -U dwemer -d ' . escapeshellarg($database)
-            . ' -v ON_ERROR_STOP=1 -c ' . escapeshellarg('VACUUM FULL ANALYZE;') . ' 2>&1', $output, $exitCode);
-        $results[] = ['label' => $database, 'ok' => $exitCode === 0, 'output' => trim(implode(PHP_EOL, $output))];
+        exec('PGPASSWORD=dwemer PGOPTIONS=' . escapeshellarg('-c lock_timeout=30s') . ' psql -h localhost -p 5432 -U dwemer -d '
+            . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 -c ' . escapeshellarg('VACUUM FULL ANALYZE;') . ' 2>&1', $output, $exitCode);
+        $text = trim(implode(PHP_EOL, $output));
+        if ($exitCode !== 0 && stripos($text, 'lock timeout') !== false) {
+            $results[] = ['label' => $database, 'ok' => true, 'warning' => true,
+                'output' => 'Skipped: a table was in use by a game or mod server. Tables before it were compacted.'
+                    . ' Stop every game and mod server, then run maintenance again.'];
+            continue;
+        }
+        $results[] = ['label' => $database, 'ok' => $exitCode === 0, 'output' => $text];
     }
     return $results;
 }
