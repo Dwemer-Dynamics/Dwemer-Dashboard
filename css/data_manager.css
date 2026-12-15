@@ -905,6 +905,9 @@ textarea {
     .sm-table-data .sm-table td:last-child {
         margin-top: 0;
     }
+    .sm-query {
+        min-width: 0;
+    }
     .sm-table td:last-child {
         margin-top: 8px;
     }
