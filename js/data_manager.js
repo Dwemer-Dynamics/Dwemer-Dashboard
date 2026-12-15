@@ -241,6 +241,11 @@
         if (item.name !== 'postgres') actions.append(button('Duplicate',() => duplicateDatabase(item.name)));
         // The server enforces the protected list; the button is hidden only to avoid a dead end.
         if (!item.protected) actions.append(button('Delete',() => deleteDatabase(item),'sm-danger'));
+        else {
+            const locked = el('span','Protected','sm-muted');
+            locked.title = 'Distro, mod and system databases cannot be deleted here.';
+            actions.append(locked);
+        }
         return actions;
     }
     function duplicateDatabase(name) {
