@@ -64,3 +64,22 @@ function dashboard_echoes_version(string $manifest): ?string
     }
     return null;
 }
+
+// Installed mod server root beside the Dashboard, or null. Detection only: never includes server code.
+function dm_server_root(string $directory): ?string
+{
+    foreach ([dirname(__DIR__, 2) . '/' . $directory, '/var/www/html/' . $directory] as $candidate) {
+        if (is_file($candidate . '/debug/db_updates.php')) return realpath($candidate) ?: null;
+    }
+    return null;
+}
+
+/** URL prefix in front of /Dwemer-Dashboard, so links work under a sub-path install. */
+function dm_url_prefix(): string
+{
+    $script = str_replace('\\', '/',(string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (preg_match('#^((?:/[A-Za-z0-9_-]+)*)/Dwemer-Dashboard/#', $script, $match) === 1) {
+        return $match[1];
+    }
+    return '';
+}

@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/lib/storage_fragment.php';
+require_once __DIR__ . '/lib/server_version.php';
 session_start();
 $_SESSION['lmstudio_csrf'] ??= bin2hex(random_bytes(32));
 $csrf = $_SESSION['lmstudio_csrf'];
@@ -8,12 +8,11 @@ header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
 // Only CHIM's Quickstart has Local LLM fields so far; STOBE and DIALECTIC links follow when their Quickstarts do.
-// The link uses the shared product routing and appears only when that server is installed.
+// The link appears only when that server is installed.
 $quickstart = null;
-$chim = dm_products()['chim'];
-$chimRoot = dm_server_root($chim['dir']);
+$chimRoot = dm_server_root('HerikaServer');
 if ($chimRoot !== null && is_file($chimRoot . '/ui/quickstart.php')) {
-    $quickstart = ['label' => $chim['label'], 'url' => dm_url_prefix() . '/' . $chim['dir'] . '/ui/quickstart.php'];
+    $quickstart = ['label' => 'CHIM', 'url' => dm_url_prefix() . '/HerikaServer/ui/quickstart.php'];
 }
 ?>
 <!doctype html>

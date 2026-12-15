@@ -6,33 +6,9 @@ require_once __DIR__ . '/cluster_backup.php';
  * This is the source of truth for automatic database backups.
  */
 
-$resolveDashboardHerikaRoot = static function (array $candidates): string {
-    foreach ($candidates as $candidate) {
-        $normalized = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $candidate);
-        if (is_dir($normalized) && file_exists($normalized . DIRECTORY_SEPARATOR . 'debug' . DIRECTORY_SEPARATOR . 'db_updates.php')) {
-            return realpath($normalized) ?: $normalized;
-        }
-    }
-    return '';
-};
-
-$dashboardAutomaticBackupHerikaRoot = $resolveDashboardHerikaRoot([
-    dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'HerikaServer',
-    dirname(dirname(__DIR__)) . DIRECTORY_SEPARATOR . 'HerikaServer',
-    '/var/www/html/HerikaServer',
-]);
-
-if (!class_exists('Logger') && $dashboardAutomaticBackupHerikaRoot !== '') {
-    require_once($dashboardAutomaticBackupHerikaRoot . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'logger.php');
-}
-
 if (!function_exists('dashboardAutomaticBackupLogInfo')) {
     function dashboardAutomaticBackupLogInfo(string $message): void
     {
-        if (class_exists('Logger')) {
-            Logger::info($message);
-            return;
-        }
         error_log('[DashboardAutomaticBackup] ' . $message);
     }
 }
@@ -40,51 +16,7 @@ if (!function_exists('dashboardAutomaticBackupLogInfo')) {
 if (!function_exists('dashboardAutomaticBackupLogWarn')) {
     function dashboardAutomaticBackupLogWarn(string $message): void
     {
-        if (class_exists('Logger')) {
-            Logger::warn($message);
-            return;
-        }
         error_log('[DashboardAutomaticBackup] ' . $message);
-    }
-}
-
-if (!function_exists('dashboardEnsureSettingsTable')) {
-    function dashboardEnsureSettingsTable($db): void
-    {
-        $db->execQuery("CREATE SCHEMA IF NOT EXISTS chim_meta");
-        $db->execQuery("CREATE TABLE IF NOT EXISTS chim_meta.settings (key TEXT NOT NULL, value TEXT)");
-        $db->execQuery(
-            "DELETE FROM chim_meta.settings a
-             USING chim_meta.settings b
-             WHERE a.key = b.key
-               AND a.ctid < b.ctid"
-        );
-        $db->execQuery("CREATE UNIQUE INDEX IF NOT EXISTS chim_meta_settings_key_idx ON chim_meta.settings (key)");
-    }
-}
-
-if (!function_exists('dashboardReadSettingValue')) {
-    function dashboardReadSettingValue($db, string $key): ?string
-    {
-        if (!$db instanceof DashboardBackupSettings) $db = DashboardBackupSettings::shared();
-        // Viewing backup settings must not create tables or deduplicate user settings.
-        $exists = $db->fetchOne("SELECT to_regclass('chim_meta.settings') AS relation");
-        if (empty($exists['relation'])) return null;
-        $quotedKey = method_exists($db, 'quote') ? $db->quote($key) : ("'" . str_replace("'", "''", $key) . "'");
-        $row = $db->fetchOne("SELECT value FROM chim_meta.settings WHERE key = {$quotedKey}");
-        if (is_array($row) && array_key_exists('value', $row)) {
-            return is_string($row['value']) ? $row['value'] : strval($row['value']);
-        }
-        return null;
-    }
-}
-
-if (!function_exists('dashboardWriteSettingValue')) {
-    function dashboardWriteSettingValue($db, string $key, string $value): void
-    {
-        if (!$db instanceof DashboardBackupSettings) $db = DashboardBackupSettings::shared();
-        dashboardEnsureSettingsTable($db);
-        $db->upsertRowOnConflict('chim_meta.settings', ['key' => $key, 'value' => $value], 'key');
     }
 }
 
@@ -96,42 +28,11 @@ class DashboardAutomaticBackup {
 
     public function __construct() {
         $this->backupDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'databasebackups' . DIRECTORY_SEPARATOR;
-
-        try {
-            $db = $this->getDatabaseConnection();
-            if ($db) {
-                $settingValue = dashboardReadSettingValue($db, 'AUTOMATIC_BACKUP_MAX_COUNT');
-                if ($settingValue !== null) {
-                    $v = intval($settingValue);
-                    if ($v > 0 && $v < 100) {
-                        $this->maxBackups = $v;
-                    }
-                }
-            }
-        } catch (Exception $e) {
-            // keep default
-        }
+        $this->maxBackups = dashboardBackupSettings()['keep'];
     }
 
     public function isEnabled() {
-        try {
-            $db = $this->getDatabaseConnection();
-            if ($db) {
-                $settingValue = dashboardReadSettingValue($db, 'AUTOMATIC_DATABASE_BACKUPS');
-                if ($settingValue !== null) {
-                    $val = strtolower(trim($settingValue));
-                    return ($val === 'true' || $val === '1' || $val === 'yes' || $val === 'on');
-                }
-            }
-        } catch (Exception $e) {
-            // fall through
-        }
-
-        if (isset($GLOBALS['AUTOMATIC_DATABASE_BACKUPS'])) {
-            return $GLOBALS['AUTOMATIC_DATABASE_BACKUPS'] === true || $GLOBALS['AUTOMATIC_DATABASE_BACKUPS'] === "true";
-        }
-
-        return false;
+        return dashboardBackupSettings()['enabled'];
     }
 
     public function createBackup() {
@@ -203,19 +104,7 @@ class DashboardAutomaticBackup {
     }
 
     private function cleanupOldBackups() {
-        try {
-            $db = $this->getDatabaseConnection();
-            if ($db) {
-                $settingValue = dashboardReadSettingValue($db, 'AUTOMATIC_BACKUP_MAX_COUNT');
-                if ($settingValue !== null) {
-                    $v = intval($settingValue);
-                    if ($v > 0 && $v < 100) {
-                        $this->maxBackups = $v;
-                    }
-                }
-            }
-        } catch (Exception $e) {
-        }
+        $this->maxBackups = dashboardBackupSettings()['keep'];
 
         $backups = $this->getBackups();
         if (count($backups) > $this->maxBackups) {
@@ -266,16 +155,11 @@ class DashboardAutomaticBackup {
                 }
             }
 
-            $db = $this->getDatabaseConnection();
-            if ($db) {
-                $settingValue = dashboardReadSettingValue($db, 'AUTOMATIC_BACKUP_LAST_TIMESTAMP');
-                if ($settingValue !== null) {
-                    $last = strtotime($settingValue);
-                    if ($last !== false && (time() - $last) < $cooldownSeconds) {
-                        dashboardAutomaticBackupLogInfo("Skipping automatic backup: last backup timestamp within cooldown window");
-                        return false;
-                    }
-                }
+            $lastBackupAt = dashboardBackupSettings()['last_backup_at'];
+            $last = $lastBackupAt === null ? false : strtotime($lastBackupAt);
+            if ($last !== false && (time() - $last) < $cooldownSeconds) {
+                dashboardAutomaticBackupLogInfo("Skipping automatic backup: last backup timestamp within cooldown window");
+                return false;
             }
 
             return true;
@@ -287,52 +171,12 @@ class DashboardAutomaticBackup {
 
     public function updateBackupCheckDate() {
         try {
-            $db = $this->getDatabaseConnection();
-            if (!$db) {
-                dashboardAutomaticBackupLogWarn("No database connection available for updating backup timestamp");
-                return;
-            }
-
             $timestamp = date('Y-m-d H:i:s');
-            dashboardWriteSettingValue($db, 'AUTOMATIC_BACKUP_LAST_TIMESTAMP', $timestamp);
+            dashboardSaveBackupSettings(['last_backup_at' => $timestamp]);
 
             dashboardAutomaticBackupLogInfo("Updated last backup timestamp to: {$timestamp}");
         } catch (Exception $e) {
             dashboardAutomaticBackupLogWarn("Error updating backup timestamp: " . $e->getMessage());
-        }
-    }
-
-    private function getDatabaseConnection() {
-        try {
-            if (isset($GLOBALS['db']) && is_object($GLOBALS['db'])) {
-                try {
-                    $GLOBALS['db']->fetchAll("SELECT 1");
-                    return $GLOBALS['db'];
-                } catch (Exception $e) {
-                    dashboardAutomaticBackupLogWarn("Global database connection exists but not working: " . $e->getMessage());
-                }
-            }
-
-            if (!class_exists('sql')) {
-                $dbDriver = strval($GLOBALS['DBDRIVER'] ?? 'postgresql');
-                if ($dashboardAutomaticBackupHerikaRoot !== '') {
-                    $dbClassPath = $dashboardAutomaticBackupHerikaRoot . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . $dbDriver . '.class.php';
-                    if (file_exists($dbClassPath)) {
-                        require_once($dbClassPath);
-                    }
-                }
-            }
-
-            if (!class_exists('sql')) {
-                return null;
-            }
-
-            $db = new sql();
-            $db->fetchAll("SELECT 1");
-            return $db;
-        } catch (Exception $e) {
-            dashboardAutomaticBackupLogWarn("Error getting database connection: " . $e->getMessage());
-            return null;
         }
     }
 }
