@@ -32,7 +32,7 @@ try {
     $mod = $input['mod'] ?? ''; $operation = $input['operation'] ?? '';
     // Mod databases, playthroughs and their tools belong to each server's own Control Panel.
     if ($mod !== 'all' || !is_string($operation)) throw new InvalidArgumentException('These tools moved to the mod server\'s Control Panel. Nothing was changed.');
-    $nativeDownload = ($input['native_download'] ?? '') === '1' && in_array($operation, ['download_backup','export_backup'], true);
+    $nativeDownload = ($input['native_download'] ?? '') === '1' && in_array($operation, ['download_backup','export_backup','backup_database'], true);
     sm_guard();
     $scalar = static function (string $key, int $max = 240) use ($input): string {
         $value = $input[$key] ?? '';
@@ -56,6 +56,31 @@ try {
         header('Content-Length: ' . filesize($path));
         readfile($path);
         exit;
+    }
+    if ($operation === 'backup_database') {
+        $database = sm_require_database($input['database'] ?? '');
+        // Nothing below writes the session; release it so other Dashboard pages stay usable during the dump.
+        session_write_close();
+        $path = tempnam(sys_get_temp_dir(), 'distro-database-');
+        if ($path === false) throw new StorageBackupException('Could not prepare the backup file.');
+        register_shutdown_function(static function () use ($path): void { if (is_file($path)) unlink($path); });
+        $error = '';
+        if (!sm_dump_database($database, $path, $error)) throw new StorageBackupException($error);
+        while (ob_get_level() > 0) ob_end_clean();
+        header('Content-Type: application/octet-stream');
+        header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($database . '_' . date('Y-m-d_H-i-s') . '.dump'));
+        header('Content-Length: ' . filesize($path));
+        readfile($path);
+        exit;
+    }
+    if ($operation === 'compact_database') {
+        $database = sm_require_database($input['database'] ?? '');
+        session_write_close();
+        // As with Compact all, a due automatic backup runs first when automatic backups are on.
+        deferredDashboardAutomaticBackupInit();
+        $result = sm_compact_database($database);
+        sm_action_finish($result['ok'], !$result['ok'] ? 'Compacting ' . $database . ' failed.'
+            : (!empty($result['warning']) ? $database . ' was busy and was skipped.' : $database . ' was compacted.'), [$result]);
     }
     if (in_array($operation, ['preview_restore','restore_backup','download_backup','delete_backup'], true)) {
         $source = $scalar('source'); $filename = $scalar('filename');

@@ -101,9 +101,208 @@ function sm_database_sizes(): array
     }
 }
 
-// Maintenance covers every connectable database except PostgreSQL's own 'postgres' maintenance database:
-// VACUUM FULL ANALYZE, one database at a time. A table another session holds fails that database after
-// lock_timeout instead of hanging the request; it is reported as a busy warning, not a failure.
+// Open a read-only transaction with a short statement timeout for the read views.
+function sm_begin_read($conn): void
+{
+    if (!@pg_query($conn, 'BEGIN READ ONLY') || !@pg_query($conn, "SET LOCAL statement_timeout='2500ms'")) {
+        throw new RuntimeException('Database details could not be read.');
+    }
+}
+
+// A browser-supplied database name is only used after it matches a live, connectable, non-template database.
+function sm_require_database(mixed $name): string
+{
+    if (!is_string($name) || $name === '' || strlen($name) > 63) throw new InvalidArgumentException('Choose a database from the list.');
+    $conn = sm_cluster_connect();
+    try {
+        $result = @pg_query_params($conn, "SELECT datname FROM pg_database
+            WHERE datname = $1 AND datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT')", [$name]);
+        if (!$result) throw new RuntimeException('The database list could not be read.');
+        if (pg_num_rows($result) !== 1) throw new InvalidArgumentException('That database no longer exists. Refresh the list.');
+        return (string)pg_fetch_result($result, 0, 0);
+    } finally {
+        pg_close($conn);
+    }
+}
+
+// Connect to one validated database. Quoting the value keeps unusual names inside the dbname keyword.
+function sm_database_connect(string $database)
+{
+    $conn = @pg_connect("host=localhost port=5432 dbname='" . addcslashes($database, "'\\") . "' user=dwemer password=dwemer connect_timeout=3", PGSQL_CONNECT_FORCE_NEW);
+    if (!$conn) throw new RuntimeException('The database is not responding.');
+    return $conn;
+}
+
+// Read-only server health for the Overview strip. Disk figures come from the paths PHP can see.
+function sm_health(): array
+{
+    $conn = sm_cluster_connect();
+    try {
+        sm_begin_read($conn);
+        $result = @pg_query($conn, "SELECT current_setting('server_version') AS version,
+                extract(epoch FROM pg_postmaster_start_time())::bigint AS started,
+                (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend') AS connections,
+                current_setting('max_connections')::int AS max_connections,
+                (SELECT sum(pg_database_size(oid)) FROM pg_database WHERE has_database_privilege(oid, 'CONNECT')) AS total_bytes,
+                (SELECT setting FROM pg_settings WHERE name = 'data_directory') AS data_directory");
+        if (!$result) throw new RuntimeException('Server health could not be read.');
+        $row = pg_fetch_assoc($result);
+        @pg_query($conn, 'COMMIT');
+    } finally {
+        pg_close($conn);
+    }
+    $backupDirectory = sm_backup_directory('automatic');
+    $disk = static function (string $path): ?array {
+        $free = $path !== '' ? @disk_free_space($path) : false;
+        $total = $free === false ? false : @disk_total_space($path);
+        return $free === false || $total === false ? null : ['free' => (int)$free, 'total' => (int)$total];
+    };
+    $dataDisk = $disk((string)($row['data_directory'] ?? ''));
+    $dataDiskLabel = 'PostgreSQL data folder';
+    if ($dataDisk === null) {
+        $dataDisk = $disk(is_dir($backupDirectory) ? $backupDirectory : dirname(__DIR__));
+        $dataDiskLabel = 'Dashboard folder drive (data folder not readable)';
+    }
+    $backupDisk = $disk(is_dir($backupDirectory) ? $backupDirectory : dirname(__DIR__));
+    $folderBytes = 0;
+    foreach (is_dir($backupDirectory) ? new DirectoryIterator($backupDirectory) : [] as $entry) {
+        if ($entry->isFile() && !$entry->isLink()) $folderBytes += $entry->getSize();
+    }
+    $settings = dashboardBackupSettings();
+    $latest = (new DashboardAutomaticBackup())->getBackups()[0] ?? null;
+    $connections = (int)$row['connections'];
+    $maxConnections = (int)$row['max_connections'];
+    $warnings = [];
+    if (!$settings['enabled']) $warnings[] = 'Automatic backups are off.';
+    foreach ([[$dataDiskLabel, $dataDisk], ['Backup folder drive', $backupDisk]] as [$label, $space]) {
+        if ($space !== null && ($space['free'] < 10 * 1024 ** 3 || $space['free'] < $space['total'] * 0.1)) {
+            $warnings[] = $label . ' is low on free space.';
+        }
+    }
+    if ($maxConnections > 0 && $connections > $maxConnections * 0.8) $warnings[] = 'Over 80% of PostgreSQL connections are in use.';
+    return ['version' => $row['version'], 'started' => (int)$row['started'],
+        'connections' => $connections, 'max_connections' => $maxConnections,
+        'total_bytes' => $row['total_bytes'] === null ? null : (int)$row['total_bytes'],
+        'data_disk' => $dataDisk, 'data_disk_label' => $dataDiskLabel, 'backup_disk' => $backupDisk,
+        'backup_folder_bytes' => $folderBytes, 'automatic_enabled' => $settings['enabled'],
+        'last_automatic' => $latest === null ? null : ['modified' => $latest['date'], 'size' => $latest['size']],
+        'warnings' => array_values(array_unique($warnings))];
+}
+
+// The 20 largest tables in one validated database with their vacuum state. Read-only and time-limited.
+function sm_database_tables(string $database): array
+{
+    $conn = sm_database_connect($database);
+    try {
+        sm_begin_read($conn);
+        $result = @pg_query($conn, "SELECT s.schemaname AS schema, s.relname AS table,
+                pg_total_relation_size(s.relid) AS total_bytes, pg_table_size(s.relid) AS table_bytes,
+                pg_indexes_size(s.relid) AS index_bytes, c.reltuples::bigint AS estimated_rows,
+                s.n_live_tup AS live_rows, s.n_dead_tup AS dead_rows,
+                extract(epoch FROM greatest(s.last_autovacuum, s.last_vacuum))::bigint AS last_vacuum
+            FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid
+            ORDER BY pg_total_relation_size(s.relid) DESC LIMIT 20");
+        if (!$result) throw new RuntimeException('Database details could not be read.');
+        $tables = array_map(static function (array $row): array {
+            $live = (int)$row['live_rows'];
+            $dead = (int)$row['dead_rows'];
+            return ['name' => $row['schema'] . '.' . $row['table'], 'total_bytes' => (int)$row['total_bytes'],
+                'table_bytes' => (int)$row['table_bytes'], 'index_bytes' => (int)$row['index_bytes'],
+                'rows' => (int)$row['estimated_rows'] >= 0 ? (int)$row['estimated_rows'] : $live,
+                'dead_rows' => $dead, 'dead_percent' => $live + $dead > 0 ? round($dead * 100 / ($live + $dead), 1) : 0,
+                'last_vacuum' => $row['last_vacuum'] === null ? null : (int)$row['last_vacuum']];
+        }, pg_fetch_all($result) ?: []);
+        @pg_query($conn, 'COMMIT');
+        return $tables;
+    } finally {
+        pg_close($conn);
+    }
+}
+
+// Client sessions on the server, excluding this request. Bounded to 101 rows so callers can tell when more exist.
+function sm_activity(): array
+{
+    $conn = sm_cluster_connect();
+    try {
+        sm_begin_read($conn);
+        $result = @pg_query($conn, "SELECT pid, datname AS database, usename AS user, application_name AS application,
+                coalesce(host(client_addr), 'local') AS client, state,
+                extract(epoch FROM now() - state_change)::bigint AS state_seconds,
+                extract(epoch FROM now() - query_start)::bigint AS query_seconds,
+                left(query, 300) AS query
+            FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+            ORDER BY state = 'idle', query_start NULLS LAST LIMIT 101");
+        if (!$result) throw new RuntimeException('Server activity could not be read.');
+        $sessions = array_map(static function (array $row): array {
+            $stateSeconds = $row['state_seconds'] === null ? null : (int)$row['state_seconds'];
+            return ['pid' => (int)$row['pid'], 'database' => $row['database'], 'user' => $row['user'],
+                'application' => $row['application'], 'client' => $row['client'], 'state' => $row['state'],
+                'state_seconds' => $stateSeconds, 'query_seconds' => $row['query_seconds'] === null ? null : (int)$row['query_seconds'],
+                'query' => $row['query'],
+                'long_running' => $row['state'] === 'active' && $stateSeconds > 60,
+                'idle_in_transaction' => str_starts_with((string)$row['state'], 'idle in transaction') && $stateSeconds > 60];
+        }, pg_fetch_all($result) ?: []);
+        @pg_query($conn, 'COMMIT');
+        return ['sessions' => array_slice($sessions, 0, 100), 'truncated' => count($sessions) > 100];
+    } finally {
+        pg_close($conn);
+    }
+}
+
+// Write a custom-format pg_dump of one validated database. The file only appears once the dump succeeds.
+function sm_dump_database(string $database, string $path, string &$error = ''): bool
+{
+    $error = '';
+    $temporary = @tempnam(dirname($path), '.dump-');
+    try {
+        if ($temporary === false) throw new RuntimeException('Could not prepare the backup file.');
+        @chmod($temporary, 0600);
+        set_time_limit(0);
+        $environment = getenv();
+        // PGDATABASE is never parsed as a connection string, unlike --dbname.
+        $environment['PGPASSWORD'] = 'dwemer';
+        $environment['PGCONNECT_TIMEOUT'] = '5';
+        $environment['PGDATABASE'] = $database;
+        $process = @proc_open(['pg_dump', '--host', 'localhost', '--port', '5432', '--username', 'dwemer', '--no-password',
+                '--format=custom', '--file', $temporary],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'w']], $pipes, null, $environment);
+        if (!is_resource($process)) throw new RuntimeException('Could not start pg_dump.');
+        $stderr = (string)stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+        if (proc_close($process) !== 0) {
+            error_log('[StorageTools] pg_dump failed: ' . trim($stderr));
+            throw new RuntimeException('The database backup failed. No partial backup was saved.');
+        }
+        clearstatcache(true, $temporary);
+        if (!filesize($temporary) || !@rename($temporary, $path)) throw new RuntimeException('Could not save the completed backup.');
+        return true;
+    } catch (Throwable $e) {
+        $error = $e->getMessage();
+        return false;
+    } finally {
+        if (is_string($temporary) && is_file($temporary)) @unlink($temporary);
+    }
+}
+
+// VACUUM FULL ANALYZE one database. A table another session holds fails the run after lock_timeout instead
+// of hanging the request; it is reported as a busy warning, not a failure.
+function sm_compact_database(string $database): array
+{
+    $output = [];
+    $exitCode = 0;
+    exec('PGPASSWORD=dwemer PGDATABASE=' . escapeshellarg($database) . ' PGOPTIONS=' . escapeshellarg('-c lock_timeout=30s')
+        . ' psql -h localhost -p 5432 -U dwemer -v ON_ERROR_STOP=1 -c ' . escapeshellarg('VACUUM FULL ANALYZE;') . ' 2>&1', $output, $exitCode);
+    $text = trim(implode(PHP_EOL, $output));
+    if ($exitCode !== 0 && stripos($text, 'lock timeout') !== false) {
+        return ['label' => $database, 'ok' => true, 'warning' => true,
+            'output' => 'Skipped: a table was in use by a game or mod server. Tables before it were compacted.'
+                . ' Stop every game and mod server, then try again.'];
+    }
+    return ['label' => $database, 'ok' => $exitCode === 0, 'output' => $text];
+}
+
+// Maintenance covers every connectable database except PostgreSQL's own 'postgres' maintenance database,
+// one database at a time.
 function sm_run_maintenance(): array
 {
     $conn = sm_cluster_connect();
@@ -116,22 +315,7 @@ function sm_run_maintenance(): array
     } finally {
         pg_close($conn);
     }
-    $results = [];
-    foreach ($databases as $database) {
-        $output = [];
-        $exitCode = 0;
-        exec('PGPASSWORD=dwemer PGOPTIONS=' . escapeshellarg('-c lock_timeout=30s') . ' psql -h localhost -p 5432 -U dwemer -d '
-            . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 -c ' . escapeshellarg('VACUUM FULL ANALYZE;') . ' 2>&1', $output, $exitCode);
-        $text = trim(implode(PHP_EOL, $output));
-        if ($exitCode !== 0 && stripos($text, 'lock timeout') !== false) {
-            $results[] = ['label' => $database, 'ok' => true, 'warning' => true,
-                'output' => 'Skipped: a table was in use by a game or mod server. Tables before it were compacted.'
-                    . ' Stop every game and mod server, then run maintenance again.'];
-            continue;
-        }
-        $results[] = ['label' => $database, 'ok' => $exitCode === 0, 'output' => $text];
-    }
-    return $results;
+    return array_map('sm_compact_database', $databases);
 }
 
 // Replace the databases an older mod-only SQL backup names, then run it with psql. Full-cluster

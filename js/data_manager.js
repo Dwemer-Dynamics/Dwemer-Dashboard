@@ -50,6 +50,14 @@
         const parsed = new Date(value);
         return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'});
     }
+    function duration(seconds) {
+        if (seconds === null || seconds === undefined) return '—';
+        const s = Math.max(0, Math.floor(Number(seconds) || 0));
+        if (s < 60) return s + ' s';
+        if (s < 3600) return Math.floor(s / 60) + ' min';
+        if (s < 86400) return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min';
+        return Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h';
+    }
     function announce(text, kind = '') { status.textContent = text; status.className = 'sm-status ' + kind; }
     function toolbar(title, description, searchable = false) {
         const row = el('div', null, 'sm-toolbar');
@@ -98,7 +106,8 @@
         prev.disabled = offset === 0; next.disabled = offset + list.limit >= list.total;
         actions.append(prev,next); node.append(actions); return node;
     }
-    function openDialog(title, body, actions = []) {
+    function openDialog(title, body, actions = [], wide = false) {
+        dialog.classList.toggle('sm-dialog-wide', wide);
         document.getElementById('sm-dialog-title').textContent = title;
         dialogBody.replaceChildren(...body);
         dialogActions.replaceChildren(button('Cancel', () => dialog.close()), ...actions);
@@ -130,7 +139,7 @@
         return data;
     }
     function action(operation, fields = {}) {
-        if (operation === 'download_backup' || operation === 'export_backup') {
+        if (['download_backup','export_backup','backup_database'].includes(operation)) {
             // A native POST streams the attachment through the browser download
             // manager while keeping the same CSRF token and confirmed scope.
             const form = el('form'); form.method = 'POST'; form.action = 'api/storage_action.php'; form.target = '_blank';
@@ -186,18 +195,69 @@
         return {wrap,input};
     }
 
-    // Read-only list of every database in the cluster and its size.
+    // Mod databases whose server Control Panel has its own cleanup tools.
+    const modDatabases = {dwemer:'CHIM',stobe:'STOBE',dialectic:'DIALECTIC',lorkhan:'LORKHAN'};
+    function disk(space) { return space ? bytes(space.free) + ' free of ' + bytes(space.total) : 'Not readable'; }
+    function healthMetrics(health) {
+        const last = health.last_automatic;
+        return [['PostgreSQL',health.version,true],['Running for',duration(Date.now() / 1000 - health.started),true],
+            ['Connections',number(health.connections) + ' of ' + number(health.max_connections),true],
+            [health.data_disk_label,disk(health.data_disk),true],
+            ['Backup folder',bytes(health.backup_folder_bytes) + ' used · ' + disk(health.backup_disk),true],
+            ['Last automatic backup',last ? date(last.modified * 1000) + ' · ' + bytes(last.size) : 'None yet',true],
+            ['Automatic backups',health.automatic_enabled ? 'On' : 'Off',true]];
+    }
+    // Largest tables of one database, read-only, in a wide dialog.
+    async function databaseDetails(name) {
+        const host = el('div'); host.append(note('Loading tables…','sm-muted'));
+        openDialog(name + ' details',[host],[],true);
+        try {
+            const data = await request('api/storage_tools.php?' + new URLSearchParams({view:'tables',db:name}));
+            if (!host.isConnected) return;
+            const parts = [note('The 20 largest tables. Dead rows are space that vacuum or Compact can reclaim.','sm-muted')];
+            if (modDatabases[name]) parts.push(note('The ' + modDatabases[name] + ' server’s Control Panel has its own cleanup tools for this database.','sm-help'));
+            if (data.tables.length) {
+                const list = table(['Table','Total size','Data','Indexes','Rows (est.)','Dead rows','Last vacuum'],data.tables.map(item => [item.name,bytes(item.total_bytes),
+                    bytes(item.table_bytes),bytes(item.index_bytes),number(item.rows),number(item.dead_rows) + ' (' + item.dead_percent + '%)',
+                    item.last_vacuum ? date(item.last_vacuum * 1000) : 'Never']));
+                list.classList.add('sm-table-data');
+                parts.push(list);
+            } else parts.push(note('No tables found.','sm-empty'));
+            host.replaceChildren(...parts);
+        } catch (error) {
+            if (host.isConnected) host.replaceChildren(note(error.message,'sm-error'));
+        }
+    }
+    function databaseActions(item) {
+        const actions = el('div',null,'sm-actions');
+        if (item.bytes === null) return actions;
+        actions.append(button('Details',() => databaseDetails(item.name)),
+            button('Back up',() => perform(() => action('backup_database',{database:item.name}),false)));
+        // Compact all skips PostgreSQL's own maintenance database; so does the row action.
+        if (item.name !== 'postgres') actions.append(button('Compact',() => confirmAction('Compact ' + item.name,
+            'Reclaim unused space in ' + item.name + '. This locks its tables and can take a long time. If a table is in use, the database is skipped after 30 seconds. Close your games and stop the mod servers first.',
+            () => action('compact_database',{database:item.name})),'sm-danger'));
+        return actions;
+    }
+    // Every database in the cluster with its size, plus read-only server health.
     async function overview(ticket) {
         content.replaceChildren(toolbar('Databases','Every database on the Distro PostgreSQL server. Each mod server’s Control Panel manages its own Playthrough Saves and database tools.'));
-        const data = await request('api/storage_tools.php?view=sizes');
+        const [data,health] = await Promise.all([request('api/storage_tools.php?view=sizes'),
+            request('api/storage_tools.php?view=health').then(result => result.health,error => ({error:error.message}))]);
         if (ticket !== generation) return;
         const summary = panel(); summary.classList.add('sm-summary');
-        summary.append(metrics([['Databases',number(data.databases.length)+(data.truncated ? '+' : '')],['Total size',bytes(data.total)+(data.truncated ? '+' : '')]]));
+        const total = health.error || health.total_bytes === null ? bytes(data.total) + (data.truncated ? '+' : '') : bytes(health.total_bytes);
+        summary.append(metrics([['Databases',number(data.databases.length)+(data.truncated ? '+' : '')],['Total size',total],
+            ...(health.error ? [] : healthMetrics(health))]));
+        if (health.error) summary.append(note('Server health is unavailable: ' + health.error,'sm-error'));
+        else if (health.warnings.length) {
+            const warnings = el('div',null,'sm-warning'); health.warnings.forEach(text => warnings.append(el('p',text))); summary.append(warnings);
+        }
         content.append(summary);
         if (data.truncated) content.append(note('Showing the 50 largest databases.'));
         if (data.databases.length) {
             // List every returned database; the shared table height cap would hide most of them.
-            const list = table(['Database','Size'],data.databases.map(item=>[item.name,item.bytes === null ? 'No access' : bytes(item.bytes)]));
+            const list = table(['Database','Size','Actions'],data.databases.map(item=>[item.name,item.bytes === null ? 'No access' : bytes(item.bytes),databaseActions(item)]));
             list.classList.add('sm-table-wrap-full');
             content.append(list);
         }
@@ -362,14 +422,39 @@
             return[name,date(item.modified*1000),bytes(item.size),item.scope,actions];
         })),note('Scope hints come from filenames. Restore inspects the file contents before asking you to confirm.'),pager(list));
     }
-    function advanced() {
+    // Client sessions only, read once per load or Refresh. No polling.
+    async function loadActivity(host) {
+        host.replaceChildren(note('Loading activity…','sm-muted'));
+        try {
+            const data = await request('api/storage_tools.php?view=activity');
+            if (!host.isConnected) return;
+            if (!data.sessions.length) { host.replaceChildren(note('No other client sessions are connected.','sm-empty')); return; }
+            const list = table(['Session','Client','State','In state','Query age','Query'],data.sessions.map(item => {
+                const session = el('div'); session.append(el('div',item.database || '—','sm-name'),note('PID ' + item.pid + ' · ' + (item.user || '—') + (item.application ? ' · ' + item.application : '')));
+                const state = el('div'); state.append(el('div',item.state || 'unknown'));
+                if (item.long_running) state.append(el('strong','Running over 1 min','sm-error'));
+                if (item.idle_in_transaction) state.append(el('strong','Idle in transaction over 1 min','sm-error'));
+                return [session,item.client,state,duration(item.state_seconds),duration(item.query_seconds),el('code',item.query || '','sm-query')];
+            }));
+            list.classList.add('sm-table-data');
+            list.querySelectorAll('tbody tr').forEach((row,i) => { const item = data.sessions[i]; if (item.long_running || item.idle_in_transaction) row.classList.add('sm-row-alert'); });
+            host.replaceChildren(list);
+            if (data.truncated) host.append(note('Showing the first 100 sessions.'));
+        } catch (error) {
+            if (host.isConnected) host.replaceChildren(note('Activity is unavailable: ' + error.message,'sm-error'));
+        }
+    }
+    async function advanced() {
         content.replaceChildren(toolbar('Advanced','Maintenance for the whole PostgreSQL server. Stop the affected games before making database changes.'));
         const box=panel('Database tools'), actions=el('div',null,'sm-actions');
         actions.append(button('Compact all databases',()=>confirmAction('Compact all databases','Reclaim unused space in every Distro and mod database on the PostgreSQL server. This locks tables and can take a long time. A database with a table in use is skipped after 30 seconds. Stop every game and mod server first.',
             ()=>action('maintenance')),'sm-danger'));
-        const pgAdmin=el('a','Open pgAdmin','sm-button');pgAdmin.href=config.prefix+'/pgAdmin/';pgAdmin.target='_blank';pgAdmin.rel='noopener';actions.append(pgAdmin);
         box.append(note('Maintenance can reclaim unused disk space. It does not choose or delete old events. Each mod server’s Control Panel has its own database repairs and version tools.'),el('br'),actions);
-        content.append(box);
+        const activity=panel(), head=el('div',null,'sm-panel-title'), host=el('div');
+        head.append(el('h3','Server activity'),button('Refresh activity',()=>loadActivity(host)));
+        activity.append(head,note('Client sessions connected to PostgreSQL. Highlighted rows have run, or stayed idle inside a transaction, for over a minute.'),host);
+        content.append(box,activity);
+        await loadActivity(host);
     }
     async function load() {
         const ticket=++generation;
@@ -378,7 +463,7 @@
         try {
             if(view==='overview')await overview(ticket);
             else if(view==='backups')await backups(ticket);
-            else advanced();
+            else await advanced();
         } catch(error) {
             if(ticket===generation)content.append(note(error.message,'sm-error'),button('Try loading again',()=>load()));
         } finally { if(ticket===generation)content.setAttribute('aria-busy','false'); }
