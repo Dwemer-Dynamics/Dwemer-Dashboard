@@ -83,19 +83,3 @@ function dm_url_prefix(): string
     }
     return '';
 }
-
-// This request's scheme and host on another port. LORKHAN and REIGN serve their pages on their own ports.
-function dm_origin_with_port(int $port): string
-{
-    $host = parse_url('http://' . (string)($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost'), PHP_URL_HOST);
-    if (!is_string($host) || preg_match('/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])$/D', $host) !== 1) $host = 'localhost';
-    $scheme = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') ? 'https' : 'http';
-    return $scheme . '://' . $host . ':' . $port;
-}
-
-// LORKHAN keeps an existing launcher route (7514); otherwise it uses its native server port.
-function dm_lorkhan_origin(): string
-{
-    $port = parse_url('http://' . (string)($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_PORT);
-    return dm_origin_with_port($port === 7514 ? 7514 : 8090);
-}

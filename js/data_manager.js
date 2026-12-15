@@ -10,8 +10,6 @@
     const query = new URLSearchParams(location.search);
     const embed = query.get('embed') === '1';
     let view = query.get('view') || '';
-    // Deep links from the retired combined page keep working.
-    view = ({databases:'backups', playthroughs:'overview'})[view] || view;
     const views = {overview:'Overview',backups:'Backups',advanced:'Advanced'};
     if (!views[view]) view = 'overview';
     let search = (query.get('q') || '').slice(0,120);
@@ -36,7 +34,7 @@
     }
     function link(text, targetView, cls = 'sm-button') {
         const node = el('a', text, cls);
-        node.href = '?mod=all&view=' + targetView + (embed ? '&embed=1' : '');
+        node.href = '?view=' + targetView + (embed ? '&embed=1' : '');
         return node;
     }
     function note(text, cls = 'sm-help') { return el('p', text, cls); }

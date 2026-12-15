@@ -2,31 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/lib/server_version.php';
 require_once __DIR__ . '/lib/storage_tools.php';
-// Old links to a mod's Playthrough Saves go to that server's own page. Never follow a browser-supplied address.
-$modServers = ['chim' => ['CHIM', 'HerikaServer'], 'stobe' => ['STOBE', 'StobeServer'],
-    'dialectic' => ['DIALECTIC', 'DialecticServer'], 'lorkhan' => ['LORKHAN', 'LorkhanServer']];
-$mod = is_string($_GET['mod'] ?? null) ? $_GET['mod'] : '';
-$isGet = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET';
 header('Cache-Control: no-store');
-if (isset($modServers[$mod])) {
-    [$label, $directory] = $modServers[$mod];
-    $query = ($_GET['embed'] ?? '') === '1' ? ['embed' => '1'] : [];
-    if ($mod === 'lorkhan' && is_string($_GET['installation_id'] ?? null) && preg_match('/^[a-f0-9-]{36}$/Di', $_GET['installation_id'])) {
-        $query['installation_id'] = $_GET['installation_id'];
-    }
-    // Older LORKHAN Control Panels open their Database tab as view=advanced; it maps to LORKHAN's own Database Manager.
-    $page = ($mod === 'lorkhan' && ($_GET['view'] ?? '') === 'advanced') ? 'database_manager.php' : 'playthrough_manager.php';
-    $url = ($mod === 'lorkhan' ? dm_lorkhan_origin() : dm_url_prefix()) . '/' . $directory . '/ui/' . $page
-        . ($query ? '?' . http_build_query($query) : '');
-    if (!$isGet) {
-        http_response_code(409);
-        header('Content-Type: text/html; charset=utf-8');
-        exit($label . ' Playthrough Saves now live in the ' . $label . ' server\'s Control Panel. Nothing was changed.');
-    }
-    header('Location: ' . $url, true, 302);
-    exit;
-}
-if (!$isGet) {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     http_response_code(409);
     exit('These controls have been updated. Reload Database Manager. Nothing was changed.');
 }
