@@ -715,6 +715,42 @@ $patreonCampaignId = trim((string)($liveConfig['patreon_campaign_id'] ?? ''));
 $patreonIncludeDeclined = boolval($liveConfig['patreon_include_declined'] ?? false);
 $patreonIncludeFormer = boolval($liveConfig['patreon_include_former'] ?? false);
 
+// Default source: the public list the website refreshes nightly, cached for an hour.
+// Falls back to the last cached copy, then the bundled file, when offline.
+if (!$liveEnabled) {
+    $siteCachePath = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'patron_site_cache.json';
+    $cachedSiteData = $readLivePatronCache($siteCachePath);
+    if (is_array($cachedSiteData) && $cachedSiteData['members'] !== []) {
+        $patronMembers = $cachedSiteData['members'];
+    }
+    if (!is_array($cachedSiteData) || (time() - $cachedSiteData['fetched_at']) > 3600) {
+        try {
+            $siteResponse = $httpGetJson('https://dwemerdynamics.com/data/patron_members.generated.json', [], 3);
+            if (intval($siteResponse['statusCode']) >= 400) {
+                throw new RuntimeException('HTTP ' . $siteResponse['statusCode']);
+            }
+            $sitePatronMembers = [];
+            foreach ($siteResponse['payload']['members'] ?? [] as $siteMember) {
+                $parsedSiteMember = $extractPatronNameAndTier($siteMember);
+                if ($parsedSiteMember['name'] === '') {
+                    continue;
+                }
+                $sitePatronMembers[] = $parsedSiteMember['tier'] === ''
+                    ? $parsedSiteMember['name']
+                    : $parsedSiteMember['name'] . ' - ' . $parsedSiteMember['tier'];
+            }
+            if ($sitePatronMembers === []) {
+                throw new RuntimeException('empty list');
+            }
+            $patronMembers = $sitePatronMembers;
+        } catch (Throwable $e) {
+            error_log('[DwemerDashboard] Website patron list fetch failed: ' . $e->getMessage());
+        }
+        // Also stamp the cache on failure so an offline Dashboard retries hourly, not on every page load.
+        $writeLivePatronCache($siteCachePath, $patronMembers);
+    }
+}
+
 if ($liveEnabled && $liveProvider === 'patreon_members') {
     $cachedLiveData = $readLivePatronCache($liveCachePath);
     $hasFreshCache = (
