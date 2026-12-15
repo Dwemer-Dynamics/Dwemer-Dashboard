@@ -20,6 +20,13 @@ try {
         $truncated = count($databases) > 50;
         $databases = array_slice($databases, 0, 50);
         $data = ['databases' => $databases, 'truncated' => $truncated, 'total' => array_sum(array_map(static fn(array $database): int => $database['bytes'] ?? 0, $databases))];
+    } elseif ($view === 'health') {
+        require_once dirname(__DIR__) . '/lib/automatic_backup.php';
+        $data = ['health' => sm_health()];
+    } elseif ($view === 'tables') {
+        $data = ['tables' => sm_database_tables(sm_require_database($_GET['db'] ?? ''))];
+    } elseif ($view === 'activity') {
+        $data = sm_activity();
     } else throw new InvalidArgumentException('These tools are not available in this scope.');
     echo json_encode(['ok' => true] + $data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {

@@ -633,6 +633,40 @@ textarea {
     box-shadow: 0 20px 90px #0009;
 }
 
+.sm-dialog.sm-dialog-wide {
+    width: min(1100px,calc(100vw - 30px));
+}
+
+/* Activity rows that have run, or idled inside a transaction, for over a minute. */
+.sm-table tr.sm-row-alert td {
+    background: #3a2627;
+}
+
+.sm-summary .sm-warning,.sm-dialog-body .sm-table-wrap {
+    margin-top: 12px;
+}
+
+.sm-table td strong {
+    display: block;
+    font-size: 13px;
+}
+
+/* In data-only tables the last column holds data, not a compact actions cell. */
+.sm-table-data .sm-table td:last-child {
+    width: auto;
+    white-space: normal;
+}
+
+.sm-query {
+    display: block;
+    min-width: 240px;
+    max-width: 520px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    color: var(--muted);
+}
+
 .sm-dialog::backdrop {
     background: #000b;
 }
@@ -756,6 +790,14 @@ textarea {
     .sm-table th,.sm-table td {
         padding: 11px;
     }
+    /* Row actions wrap instead of pushing the table wider than the page. */
+    .sm-table td:last-child {
+        white-space: normal;
+    }
+    .sm-table .sm-actions {
+        flex-wrap: wrap;
+        min-width: 170px;
+    }
 }
 
 @media(max-width:580px) {
@@ -863,6 +905,16 @@ textarea {
     }
     .sm-table td:first-child:before,.sm-table td:last-child:before {
         display: none;
+    }
+    /* Data-only tables keep the label on their last column, which is not an actions cell. */
+    .sm-table-data .sm-table td:last-child:before {
+        display: block;
+    }
+    .sm-table-data .sm-table td:last-child {
+        margin-top: 0;
+    }
+    .sm-query {
+        min-width: 0;
     }
     .sm-table td:last-child {
         margin-top: 8px;

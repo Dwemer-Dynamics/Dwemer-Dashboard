@@ -26,7 +26,7 @@ $config = ['csrf' => $_SESSION['storage_csrf'], 'prefix' => dm_url_prefix(), 'up
 <main class="sm-shell">
     <header class="sm-header">
         <div><h1>Database Manager</h1><p class="sm-muted">Back up, restore and maintain the whole Distro PostgreSQL server.</p></div>
-        <div class="sm-actions"><?php if (!$isEmbed): ?><a class="sm-button" href="index.php" target="_top">Back to Dashboard</a><?php endif; ?><button id="sm-refresh" type="button">Refresh</button></div>
+        <div class="sm-actions"><?php if (!$isEmbed): ?><a class="sm-button" href="index.php" target="_top">Back to Dashboard</a><?php endif; ?><a class="sm-button" href="<?= htmlspecialchars($config['prefix'] . '/pgAdmin/', ENT_QUOTES) ?>" target="_blank" rel="noopener" title="Opens in a new tab. Log in with username dwemer, password dwemer.">Open pgAdmin</a><button id="sm-refresh" type="button">Refresh</button></div>
     </header>
     <nav class="sm-task-tabs" id="sm-tasks" aria-label="Database task"></nav>
     <div id="sm-status" class="sm-status" role="status" aria-live="polite"></div>
