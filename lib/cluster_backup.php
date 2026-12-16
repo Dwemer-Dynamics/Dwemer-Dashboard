@@ -28,22 +28,29 @@ function dashboardVerifyBackupFile(string $path): array
 }
 
 // Manual and automatic Distro backups share an unfiltered pg_dumpall export.
-function dashboardCreateClusterBackup(string $path, string $host, string $port, string $user, string $password, string &$error = ''): bool
+function dashboardCreateClusterBackup(string $path, string $host, string $port, string $user, string $password, string &$error = '', $automaticLock = null): bool
 {
     $error = '';
-    $temporary = @tempnam(dirname($path), '.cluster-');
-    $errors = @tempnam(dirname($path), '.cluster-errors-');
+    $prefix = $automaticLock === null ? '.cluster-' : '.cluster-auto-';
+    $temporary = @tempnam(dirname($path), $prefix);
+    $errors = @tempnam(dirname($path), $prefix . 'errors-');
     try {
         if ($temporary === false || $errors === false) throw new RuntimeException('Could not prepare the export file.');
+        if ($automaticLock !== null && (dirname($temporary) !== dirname($path) || dirname($errors) !== dirname($path))) {
+            throw new RuntimeException('Could not prepare the export in the automatic backup directory.');
+        }
         @chmod($temporary, 0600);
         @chmod($errors, 0600);
         set_time_limit(0);
         $environment = getenv();
         $environment['PGPASSWORD'] = $password;
         $environment['PGCONNECT_TIMEOUT'] = '5';
+        $descriptors = [0 => ['file', '/dev/null', 'r'], 1 => ['file', $temporary, 'w'], 2 => ['file', $errors, 'w']];
+        // Keep the automatic backup lock alive in the dump process even if the web worker is killed.
+        if ($automaticLock !== null) $descriptors[3] = $automaticLock;
         $process = @proc_open(
             ['pg_dumpall', '--host', $host, '--port', $port, '--username', $user, '--no-password'],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $temporary, 'w'], 2 => ['file', $errors, 'w']],
+            $descriptors,
             $pipes, null, $environment
         );
         if (!is_resource($process)) throw new RuntimeException('Could not start pg_dumpall.');

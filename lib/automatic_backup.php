@@ -35,7 +35,46 @@ class DashboardAutomaticBackup {
         return dashboardBackupSettings()['enabled'];
     }
 
-    public function createBackup() {
+    // Only the automatic export holds the directory lock. Older writers never took it, so
+    // their files are safe to reclaim only if they predate this boot.
+    private function cleanupInterruptedExports(): void {
+        $boot = null;
+        if (!function_exists('posix_geteuid')) {
+            dashboardAutomaticBackupLogWarn('Skipped interrupted export cleanup: cannot verify file ownership.');
+            return;
+        }
+        $owner = posix_geteuid();
+        $removed = 0;
+        $bytes = 0;
+        foreach (new DirectoryIterator($this->backupDir) as $entry) {
+            // tempnam uses a six- or nineteen-character suffix across supported installations.
+            if (!preg_match('/\A\.cluster-(auto-)?(?:errors-)?(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{19})\z/', $entry->getFilename(), $match)) continue;
+            $path = $entry->getPathname();
+            $stat = @lstat($path);
+            if (!$stat) {
+                dashboardAutomaticBackupLogWarn('Could not inspect interrupted export: ' . $entry->getFilename());
+                continue;
+            }
+            if (($stat['mode'] & 0170000) !== 0100000 || $stat['nlink'] !== 1
+                || $stat['uid'] !== $owner || ($stat['mode'] & 07777) !== 0600) continue;
+            if (empty($match[1])) {
+                if ($boot === null) {
+                    $boot = preg_match('/^btime (\d+)$/m', (string)@file_get_contents('/proc/stat'), $time) ? (int)$time[1] : 0;
+                    if (!$boot) dashboardAutomaticBackupLogWarn('Skipped legacy export cleanup: boot time unavailable.');
+                }
+                if (!$boot || $stat['mtime'] >= $boot) continue;
+            }
+            if (!@unlink($path)) {
+                dashboardAutomaticBackupLogWarn('Could not remove an interrupted export: ' . $entry->getFilename());
+                continue;
+            }
+            $removed++;
+            $bytes += $stat['size'];
+        }
+        if ($removed) dashboardAutomaticBackupLogInfo("Removed $removed interrupted export files (" . self::formatFileSize($bytes) . ")");
+    }
+
+    public function createBackup(bool $useInterval = false) {
         if (!$this->isEnabled()) {
             dashboardAutomaticBackupLogInfo("Automatic backup skipped - feature is disabled");
             return false;
@@ -44,9 +83,21 @@ class DashboardAutomaticBackup {
             return false;
         }
 
-        dashboardAutomaticBackupLogInfo("Starting automatic database backup creation");
+        // Lock the directory itself so web and CLI triggers use the same inode without a lock file.
+        if (realpath($this->backupDir) !== rtrim($this->backupDir, DIRECTORY_SEPARATOR)) {
+            dashboardAutomaticBackupLogWarn('Automatic backup skipped: unexpected backup directory.');
+            return false;
+        }
+        $lock = @fopen($this->backupDir, 'r');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+            if (!empty($busy)) dashboardAutomaticBackupLogInfo('Automatic backup already running.');
+            else dashboardAutomaticBackupLogWarn('Could not lock the automatic backup directory.');
+            return false;
+        }
 
         try {
+            if (!$this->shouldCreateBackup($useInterval)) return false;
+            $this->cleanupInterruptedExports();
             $timestamp = date('Y-m-d_H-i-s');
             $filename = "auto_backup_cluster_{$timestamp}.sql";
             $filepath = $this->backupDir . $filename;
@@ -58,7 +109,7 @@ class DashboardAutomaticBackup {
             $username = 'dwemer';
 
             $backupError = '';
-            $backupCreated = dashboardCreateClusterBackup($filepath, $host, $port, $username, 'dwemer', $backupError);
+            $backupCreated = dashboardCreateClusterBackup($filepath, $host, $port, $username, 'dwemer', $backupError, $lock);
 
             if ($backupCreated && file_exists($filepath) && filesize($filepath) > 0) {
                 $fileSize = filesize($filepath);
@@ -75,6 +126,7 @@ class DashboardAutomaticBackup {
                     return false;
                 }
                 $this->cleanupOldBackups();
+                $this->updateBackupCheckDate();
                 return true;
             }
 
@@ -83,6 +135,9 @@ class DashboardAutomaticBackup {
         } catch (Exception $e) {
             dashboardAutomaticBackupLogWarn("Automatic database backup error: " . $e->getMessage());
             return false;
+        } finally {
+            // Close only our descriptor. An export that outlives PHP must retain the lock.
+            fclose($lock);
         }
     }
 
@@ -215,25 +270,7 @@ class DashboardAutomaticBackup {
 function initializeDashboardAutomaticBackup(bool $useInterval = false) {
     try {
         $backup = new DashboardAutomaticBackup();
-        dashboardAutomaticBackupLogInfo("Automatic backup system initialized");
-
-        if (!$backup->isEnabled()) {
-            dashboardAutomaticBackupLogInfo("Automatic backups are disabled - skipping backup creation");
-            return;
-        }
-
-        if ($backup->shouldCreateBackup($useInterval)) {
-            dashboardAutomaticBackupLogInfo("Server restart backup: creating backup");
-            $result = $backup->createBackup();
-            if ($result) {
-                dashboardAutomaticBackupLogInfo("Server restart backup created successfully");
-                $backup->updateBackupCheckDate();
-            } else {
-                dashboardAutomaticBackupLogWarn("Server restart backup creation failed");
-            }
-        } else {
-            dashboardAutomaticBackupLogInfo("Server restart backup skipped due to cooldown");
-        }
+        $backup->createBackup($useInterval);
     } catch (Exception $e) {
         dashboardAutomaticBackupLogWarn("Failed to initialize automatic backup system: " . $e->getMessage());
     }
