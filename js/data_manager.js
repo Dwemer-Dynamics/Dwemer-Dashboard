@@ -197,7 +197,7 @@
 
     function closeGamesBanner() { return note('Close your games and mod servers before changing databases.','sm-warning'); }
     // Mod databases whose server Control Panel has its own cleanup tools.
-    const modDatabases = {dwemer:'CHIM',stobe:'STOBE',dialectic:'DIALECTIC',lorkhan:'LORKHAN'};
+    const modDatabases = {chim:'CHIM (4)',dwemer:'CHIM (Legacy)',stobe:'STOBE',dialectic:'DIALECTIC',lorkhan:'LORKHAN'};
     function disk(space) { return space ? bytes(space.free) + ' free of ' + bytes(space.total) : 'Not readable'; }
     function healthMetrics(health) {
         const last = health.last_automatic;
@@ -298,7 +298,7 @@
     async function previewRestore(fields) {
         if (!fields.destination) {
             const select = el('select'); select.id = 'sm-restore-destination';
-            [['chim','CHIM'],['dialectic','DIALECTIC']].forEach(([value,text]) => { const option=el('option',text);option.value=value;select.append(option); });
+            [['chim','CHIM (Legacy)'],['dialectic','DIALECTIC']].forEach(([value,text]) => { const option=el('option',text);option.value=value;select.append(option); });
             const label=el('label','Destination if the file does not identify a database');label.htmlFor=select.id;
             const field=el('div',null,'sm-field');field.append(label,select,note('Connection markers and recognized filenames take precedence.'));
             openDialog('Inspect backup',[note(fields.filename || fields.backup?.name),field],[button('Inspect backup',()=>previewRestore({...fields,destination:select.value}),'sm-primary')]);
