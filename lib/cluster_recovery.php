@@ -14,7 +14,7 @@ const CR_STATE_LABELS = ['queued' => 'Starting', 'staging' => 'Protecting backup
     'initializing' => 'Creating isolated PostgreSQL', 'restoring' => 'Restoring SQL', 'inspecting' => 'Inspecting recovered data',
     'stopping' => 'Stopping isolated PostgreSQL', 'ready' => 'Recovered copy ready', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
     'interrupted' => 'Interrupted', 'activated' => 'Activated by operator'];
-const CR_PRODUCT_DATABASES = ['chim' => ['CHIM', 'dwemer'], 'stobe' => ['STOBE', 'stobe'], 'dialectic' => ['DIALECTIC', 'dialectic']];
+const CR_PRODUCT_DATABASES = ['chim' => ['CHIM (Legacy)', 'dwemer'], 'stobe' => ['STOBE', 'stobe'], 'dialectic' => ['DIALECTIC', 'dialectic']];
 
 function cr_root(): string
 {

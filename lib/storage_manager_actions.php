@@ -47,7 +47,7 @@ function sm_backup_scope(string $path, ?string $filename = null, bool $inspect =
         }
     }
     $labels = []; $slugs = [];
-    foreach (['dwemer' => ['CHIM', 'herikaserver'], 'stobe' => ['STOBE', 'stobeserver'], 'dialectic' => ['DIALECTIC', 'dialecticserver']] as $key => $value) {
+    foreach (['dwemer' => ['CHIM (Legacy)', 'herikaserver'], 'stobe' => ['STOBE', 'stobeserver'], 'dialectic' => ['DIALECTIC', 'dialecticserver']] as $key => $value) {
         if ($flags[$key]) { $labels[] = $value[0]; $slugs[] = $value[1]; }
     }
     $label = implode(' + ', $labels);

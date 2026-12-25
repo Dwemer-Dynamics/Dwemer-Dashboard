@@ -36,7 +36,7 @@ function sm_backup_directory(string $source): string
 }
 
 // PostgreSQL's own databases, every Dwemer product database and the shared API key database.
-const SM_PROTECTED_DATABASES = ['postgres', 'template0', 'template1', 'dwemer', 'stobe', 'dialectic', 'lorkhan', 'reign',
+const SM_PROTECTED_DATABASES = ['postgres', 'template0', 'template1', 'chim', 'dwemer', 'stobe', 'dialectic', 'lorkhan', 'reign',
     'almsivi', 'synth', 'synth_unstable', 'mirthwood_echoes', 'chim_controller', 'soulkiller', 'yeoman', 'dwemerdistro_keys'];
 
 // The single protection check for Delete and for Duplicate's new name. A database is protected when it is in

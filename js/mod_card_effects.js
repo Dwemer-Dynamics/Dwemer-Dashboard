@@ -1,4 +1,4 @@
-/* Themed hover and click-to-play shows for installed CHIM, LORKHAN, DIALECTIC, STOBE, REIGN and ECHOES cards.
+/* Themed hover and click-to-play shows for installed CHIM (4), CHIM (Legacy), LORKHAN, DIALECTIC, STOBE, REIGN and ECHOES cards.
  * The first plain fine-pointer click on a card plays a ~4s show, then follows the card's
  * registered href; a second plain click on that link skips. Visuals are CSS keyframes over
  * local game art (images/card-effects, or REIGN's own card art; ECHOES is pure CSS/SVG) in
@@ -151,10 +151,8 @@
         echoes: () => svg(ring('echo-b-leaf', 'echo-b-ivy', 'echo-b-rim', 'echo-b-glint'), 'mod-fx-border mod-fx-border-echoes', null),
     };
 
-    // Only installed cards (links with an href) are decorated; disabled cards stay inert.
-    for (const [product, build] of Object.entries(themes)) {
-        const link = document.querySelector('.mod-card-' + product + ' > .mod-card-open[href]');
-        if (!link) continue;
+    // Only installed cards (links with an href) are decorated; disabled cards stay inert. Both CHIM cards share a theme.
+    for (const [product, build] of Object.entries(themes)) for (const link of document.querySelectorAll('.mod-card-' + product + ' > .mod-card-open[href]')) {
         const fx = span('mod-fx mod-fx-' + product, build(link));
         fx.setAttribute('aria-hidden', 'true');
         link.classList.add('mod-fx-host'); link.dataset.modFxState = 'idle';

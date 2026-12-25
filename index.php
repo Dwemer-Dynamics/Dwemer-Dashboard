@@ -335,8 +335,46 @@ if ($lorkhanRoot !== '') {
     }
 }
 
+// CHIM is Core-managed (product chim): Core reports its install state and source root. The DB check only reads
+// CHIM's migration ledger and never runs CHIM code or migrations.
+$chimStatus = [];
+if (function_exists('exec') && is_file('/usr/local/bin/ddistro_server')) {
+    $chimStatusOutput = [];
+    exec('timeout 5 /usr/local/bin/ddistro_server status chim --json 2>/dev/null', $chimStatusOutput);
+    $chimStatus = json_decode(implode('', $chimStatusOutput), true) ?: [];
+}
+$chimState = (string) ($chimStatus['state'] ?? '');
+$chimInstalled = $chimState === 'installed' && is_file('/opt/chim/index.php');
+$chimSourceRoot = $chimInstalled ? (string) ($chimStatus['root'] ?? '') : '';
+$chimUpdateStatus = 'unavailable';
+$chimUpdateDetail = 'CHIM (4) is not installed; database versioning was not checked.';
+if ($chimInstalled) {
+    $chimMigrations = array_map(static fn(string $file): string => 'Chim\\Migrations\\' . basename($file, '.php'),
+        glob('/opt/chim/core/dbmanager/migrations/Version*.php') ?: []);
+    $chimConnection = function_exists('pg_connect')
+        ? @pg_connect('host=localhost port=5432 dbname=chim user=dwemer password=dwemer connect_timeout=2', PGSQL_CONNECT_FORCE_NEW) : false;
+    $chimApplied = null;
+    if ($chimConnection) {
+        @pg_query($chimConnection, "SET statement_timeout='2000ms'");
+        $chimResult = @pg_query($chimConnection, 'SELECT version FROM public.doctrine_migration_versions');
+        $chimApplied = $chimResult ? pg_fetch_all_columns($chimResult) : null;
+        pg_close($chimConnection);
+    }
+    if ($chimMigrations === [] || $chimApplied === null) {
+        $chimUpdateStatus = 'error';
+        $chimUpdateDetail = 'CHIM (4) database version could not be verified. Start, update or repair CHIM (4) in the launcher.';
+    } elseif (array_diff($chimMigrations, $chimApplied) !== []) {
+        $chimUpdateStatus = 'error';
+        $chimUpdateDetail = 'CHIM (4) has pending database updates. Update or repair CHIM (4) in the launcher.';
+    } else {
+        $chimUpdateStatus = 'ok';
+        $chimUpdateDetail = 'CHIM (4) database versioning check completed.';
+    }
+}
+
 // Only report installed servers (same presence checks as the mod cards); unavailable checks stay silent.
 $dbUpdateLines = array_values(array_filter([
+    ['status' => $chimUpdateStatus, 'detail' => $chimUpdateDetail, 'installed' => $chimInstalled],
     ['status' => $herikaUpdateStatus, 'detail' => $herikaUpdateDetail, 'installed' => $herikaRoot !== '' && is_file($herikaRoot . '/ui/home.php')],
     ['status' => $lorkhanUpdateStatus, 'detail' => $lorkhanUpdateDetail, 'installed' => $lorkhanRoot !== '' && is_file($lorkhanRoot . '/ui/home.php')],
     ['status' => $dialecticUpdateStatus, 'detail' => $dialecticUpdateDetail, 'installed' => $dialecticRoot !== '' && is_file($dialecticRoot . '/ui/home.php')],
@@ -358,7 +396,8 @@ $stobeHostForUrl = $dashboardHost;
 if (str_contains($stobeHostForUrl, ':') && !str_starts_with($stobeHostForUrl, '[')) {
     $stobeHostForUrl = '[' . $stobeHostForUrl . ']';
 }
-$chimUrl = sprintf('%s://%s:8081/HerikaServer/ui/home.php', $requestScheme, $stobeHostForUrl);
+$chimUrl = sprintf('%s://%s:8100/chim/ui/', $requestScheme, $stobeHostForUrl);
+$chimLegacyUrl = sprintf('%s://%s:8081/HerikaServer/ui/home.php', $requestScheme, $stobeHostForUrl);
 $stobeUrl = sprintf('%s://%s:8083/StobeServer/ui/home.php', $requestScheme, $stobeHostForUrl);
 $dialecticUrl = sprintf('%s://%s:8088/DialecticServer/ui/home.php', $requestScheme, $stobeHostForUrl);
 $reignUrl = sprintf('%s://%s:8089/', $requestScheme, $stobeHostForUrl);
@@ -378,9 +417,14 @@ if ($echoesInstalled) {
     $echoesNote = $echoesLocal ? '' : 'Local only: open it on the DwemerDistro PC';
 }
 // versionFiles: each server's own installed release metadata, in that server's read order.
+// Both CHIMs share the CHIM art and effects (theme), so their cards also show the launcher's name (title).
 $modCards = [
-    ['name' => 'CHIM', 'game' => 'Skyrim / Skyrim VR', 'image' => 'chim-rail.jpg', 'url' => $chimUrl, 'root' => $herikaRoot,
-        'versionFiles' => ['.version_number.txt']],
+    ['name' => 'CHIM (4)', 'title' => 'CHIM (4)', 'theme' => 'chim', 'game' => 'Skyrim / Skyrim VR', 'image' => 'chim-rail.jpg',
+        'url' => $chimUrl, 'root' => $chimSourceRoot, 'installed' => $chimInstalled,
+        'note' => $chimState === 'needs-repair' ? 'Needs repair in the launcher' : '',
+        'version' => $chimInstalled ? (dashboard_server_version($chimSourceRoot, ['version.txt']) ?? 'Version unavailable') : null],
+    ['name' => 'CHIM (Legacy)', 'title' => 'CHIM (Legacy)', 'theme' => 'chim', 'game' => 'Skyrim / Skyrim VR', 'image' => 'chim-rail.jpg',
+        'url' => $chimLegacyUrl, 'root' => $herikaRoot, 'versionFiles' => ['.version_number.txt']],
     ['name' => 'LORKHAN', 'game' => 'Morrowind / OpenMW', 'image' => 'lorkhan-rail.jpg', 'url' => $lorkhanUrl, 'root' => $lorkhanRoot,
         'versionFiles' => ['version.txt']],
     ['name' => 'DIALECTIC', 'game' => 'Fallout: New Vegas / TTW', 'image' => 'dialectic-rail.jpg', 'url' => $dialecticUrl, 'root' => $dialecticRoot,
@@ -1669,6 +1713,12 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
         }
 
         .mod-card-name { font-size: 23px; line-height: 1.2; }
+        /* Names the two CHIM cards, which share one artwork; sits over the art, above the effects layer. */
+        .mod-card-title {
+            position: absolute; top: 8px; left: 8px; z-index: 2; padding: 3px 9px;
+            border: 1px solid var(--mod-card-accent, #68717d); border-radius: 999px;
+            background: rgba(0, 0, 0, 0.78); color: #fff; font: normal 14px/1.2 'Pelagiad', serif; pointer-events: none;
+        }
         .mod-card-game { margin-top: 0; font-size: 13.5px; font-weight: 700; color: #ececec; }
         .mod-card-version { margin-top: 1px; font-size: 12px; line-height: 1.3; color: #b4b4b4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
         .mod-card-status { margin-top: 4px; font-size: 13px; color: #e0e0e0; }
@@ -1690,6 +1740,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
 
         @media (min-width: 1001px) {
             .mod-card:nth-child(4):nth-last-child(2) { grid-column: 2 / span 2; }
+            .mod-card:nth-child(3n+1):last-child { grid-column: 3 / span 2; }
         }
 
         @media (max-width: 1000px) {
@@ -2226,12 +2277,13 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
                         $versionLabel = $installed && isset($mod['versionFiles'])
                             ? (dashboard_server_version($mod['root'], $mod['versionFiles']) ?? 'Version unavailable') : null;
                     }
-                    $cardNote = $installed ? ($mod['note'] ?? '') : 'Not installed';
+                    $cardNote = $installed ? ($mod['note'] ?? '') : (($mod['note'] ?? '') ?: 'Not installed');
                     $linked = $installed && $mod['url'] !== '';
-                    $noteId = 'mod-card-note-' . strtolower($mod['name']);
+                    $theme = $mod['theme'] ?? strtolower($mod['name']);
+                    $noteId = 'mod-card-note-' . trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($mod['name'])) ?? '', '-');
                     $openLabel = 'Open ' . $displayName . ($versionLabel === null ? '' : ', ' . (str_starts_with($versionLabel, 'Version') ? $versionLabel : 'version ' . $versionLabel));
                 ?>
-                <div class="mod-card mod-card-<?= htmlspecialchars(strtolower($mod['name']), ENT_QUOTES, 'UTF-8') ?>">
+                <div class="mod-card mod-card-<?= htmlspecialchars($theme, ENT_QUOTES, 'UTF-8') ?>">
                 <a class="mod-card-open"
                     <?php if ($linked): ?>
                         href="<?= htmlspecialchars($mod['url'], ENT_QUOTES, 'UTF-8') ?>"
@@ -2242,6 +2294,7 @@ $patronScrollDurationSeconds = max(100, min(350, intval(round(($patronActiveCoun
                         aria-label="<?= htmlspecialchars($displayName . ' — ' . $cardNote, ENT_QUOTES, 'UTF-8') ?>"
                     <?php endif; ?>>
                     <img class="mod-card-art" src="images/<?= htmlspecialchars($mod['image'], ENT_QUOTES, 'UTF-8') ?>?v=<?= (int) filemtime(__DIR__ . '/images/' . $mod['image']) ?>" alt="" width="1920" height="1080">
+                    <?php if (isset($mod['title'])): ?><span class="mod-card-title"><?= htmlspecialchars($mod['title'], ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>
                     <span class="mod-card-label">
                         <span class="mod-card-game"><?= htmlspecialchars($mod['game'], ENT_QUOTES, 'UTF-8') ?></span>
                         <?php if ($versionLabel !== null): ?><span class="mod-card-version"><?= htmlspecialchars($versionLabel, ENT_QUOTES, 'UTF-8') ?></span><?php endif; ?>

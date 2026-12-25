@@ -7,7 +7,7 @@
     const totalValue = root.querySelector('[data-storage-total]');
     const totalNote = root.querySelector('[data-storage-note]');
     // Known mod databases keep their mod colour; any other database uses the neutral accent.
-    const accents = {dwemer:'chim', dialectic:'dialectic', stobe:'stobe'};
+    const accents = {chim:'chim', dwemer:'chim', dialectic:'dialectic', stobe:'stobe'};
 
     function bytes(value) {
         const n = Math.max(0, Number(value) || 0);
